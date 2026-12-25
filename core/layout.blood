@@ -1,0 +1,189 @@
+/// Deterministic two-pass box layout for the widget tree.
+namespace kingkitblood
+
+/// Estimated rendered width of `text` at `size` using the average 0.6 em advance.
+pub fn text_width(text: str, size: f32) -> f32 {
+    let count: u64 = 0
+    for _c: u32 in text.chars() {
+        count += 1
+    }
+    count.to_f32() * size * 0.6
+}
+
+/// Rendered line height for a font `size`.
+pub fn text_height(size: f32) -> f32 {
+    size * 1.4
+}
+
+priv fn nonneg(v: f32) -> f32 {
+    if v > 0.0 { v } else { 0.0 }
+}
+
+priv fn padded(w: f32, h: f32, pad: Insets) -> Size {
+    Size.new(nonneg(w + pad.left + pad.right), nonneg(h + pad.top + pad.bottom))
+}
+
+/// Natural outer size of a node when both axes hug their content.
+priv fn measure<M>(t: Tree<M>, idx: u64) -> Size {
+    let style = t.nodes[idx].style
+    let pad = style.pad
+    let fs = style.font_size
+    match t.nodes[idx].kind {
+        .Panel | .Col => {
+            let n = t.nodes[idx].children.len()
+            let max_w = 0.0
+            let sum_h = 0.0
+            for i in 0..n {
+                let child = t.nodes[idx].children[i]
+                let size = contribution(t, child)
+                if size.w > max_w { max_w = size.w }
+                sum_h += size.h
+            }
+            let gap = if n > 1 { style.gap * (n - 1).to_f32() } else { 0.0 }
+            padded(max_w, sum_h + gap, pad)
+        },
+        .Row => {
+            let n = t.nodes[idx].children.len()
+            let sum_w = 0.0
+            let max_h = 0.0
+            for i in 0..n {
+                let child = t.nodes[idx].children[i]
+                let size = contribution(t, child)
+                sum_w += size.w
+                if size.h > max_h { max_h = size.h }
+            }
+            let gap = if n > 1 { style.gap * (n - 1).to_f32() } else { 0.0 }
+            padded(sum_w + gap, max_h, pad)
+        },
+        .Label { text } => padded(text_width(text, fs), text_height(fs), pad),
+        .Button { text, .. } => padded(text_width(text, fs), text_height(fs), pad),
+        .Toggle { text, .. } => padded(text_width(text, fs), text_height(fs), pad),
+        .Progress { .. } => padded(0.0, 6.0, pad),
+        .Spacer => padded(0.0, 0.0, pad),
+        .Tabs { labels, .. } => {
+            let n = labels.len()
+            if n == 0 {
+                padded(0.0, 0.0, pad)
+            } else {
+                let sum_w = 0.0
+                for label in labels {
+                    sum_w += text_width(label, fs)
+                }
+                let gap = if n > 1 { style.gap * (n - 1).to_f32() } else { 0.0 }
+                padded(sum_w + gap, text_height(fs), pad)
+            }
+        },
+    }
+}
+
+/// How much a child contributes to a Hug parent on each axis.
+priv fn contribution<M>(t: Tree<M>, idx: u64) -> Size {
+    let nat = measure(t, idx)
+    let w = match t.nodes[idx].w {
+        .Fixed(v) => nonneg(v),
+        .Hug => nat.w,
+        .Fill => 0.0,
+    }
+    let h = match t.nodes[idx].h {
+        .Fixed(v) => nonneg(v),
+        .Hug => nat.h,
+        .Fill => 0.0,
+    }
+    Size.new(w, h)
+}
+
+/// Sets bounds for the root to the clamped viewport and lays out every reachable node.
+pub fn layout<M>(mut t: Tree<M>, width: f32, height: f32) {
+    let rect = Rect.new(0.0, 0.0, nonneg(width), nonneg(height))
+    arrange(mut t, 0, rect)
+}
+
+priv fn arrange<M>(mut t: Tree<M>, idx: u64, rect: Rect) {
+    let w = nonneg(rect.w)
+    let h = nonneg(rect.h)
+    t.nodes[idx].bounds = Rect.new(rect.x, rect.y, w, h)
+    let style = t.nodes[idx].style
+    let inner = Rect.new(rect.x, rect.y, w, h).inset(style.pad)
+    let direction: u8 = match t.nodes[idx].kind {
+        .Panel | .Col => 1,
+        .Row => 2,
+        _ => 0,
+    }
+    if direction == 1 {
+        arrange_vertical(mut t, idx, inner, style.gap)
+    } else if direction == 2 {
+        arrange_horizontal(mut t, idx, inner, style.gap)
+    } else {
+        // Leaf bounds already include padding; content is positioned inside it by display.
+    }
+}
+
+priv fn arrange_vertical<M>(mut t: Tree<M>, idx: u64, inner: Rect, gap: f32) {
+    let n = t.nodes[idx].children.len()
+    let gap_total = if n > 1 { gap * (n - 1).to_f32() } else { 0.0 }
+    let used = 0.0
+    let fills: u64 = 0
+    for i in 0..n {
+        let child = t.nodes[idx].children[i]
+        let nat = measure(t, child)
+        match t.nodes[child].h {
+            .Fixed(v) => used += nonneg(v),
+            .Hug => used += nat.h,
+            .Fill => fills += 1,
+        }
+    }
+    let remaining = nonneg(inner.h - gap_total - used)
+    let share = if fills > 0 { remaining / fills.to_f32() } else { 0.0 }
+    let y = inner.y
+    for i in 0..n {
+        let child = t.nodes[idx].children[i]
+        let nat = measure(t, child)
+        let ch_h = match t.nodes[child].h {
+            .Fixed(v) => nonneg(v),
+            .Hug => nat.h,
+            .Fill => share,
+        }
+        let ch_w = match t.nodes[child].w {
+            .Fixed(v) => nonneg(v),
+            .Hug => nat.w,
+            .Fill => inner.w,
+        }
+        arrange(mut t, child, Rect.new(inner.x, y, ch_w, ch_h))
+        y += ch_h + gap
+    }
+}
+
+priv fn arrange_horizontal<M>(mut t: Tree<M>, idx: u64, inner: Rect, gap: f32) {
+    let n = t.nodes[idx].children.len()
+    let gap_total = if n > 1 { gap * (n - 1).to_f32() } else { 0.0 }
+    let used = 0.0
+    let fills: u64 = 0
+    for i in 0..n {
+        let child = t.nodes[idx].children[i]
+        let nat = measure(t, child)
+        match t.nodes[child].w {
+            .Fixed(v) => used += nonneg(v),
+            .Hug => used += nat.w,
+            .Fill => fills += 1,
+        }
+    }
+    let remaining = nonneg(inner.w - gap_total - used)
+    let share = if fills > 0 { remaining / fills.to_f32() } else { 0.0 }
+    let x = inner.x
+    for i in 0..n {
+        let child = t.nodes[idx].children[i]
+        let nat = measure(t, child)
+        let ch_w = match t.nodes[child].w {
+            .Fixed(v) => nonneg(v),
+            .Hug => nat.w,
+            .Fill => share,
+        }
+        let ch_h = match t.nodes[child].h {
+            .Fixed(v) => nonneg(v),
+            .Hug => nat.h,
+            .Fill => inner.h,
+        }
+        arrange(mut t, child, Rect.new(x, inner.y, ch_w, ch_h))
+        x += ch_w + gap
+    }
+}

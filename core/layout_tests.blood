@@ -1,0 +1,240 @@
+/// Unit tests for `core/layout.blood`.
+namespace kingkitblood
+
+@derive(Copy, Eq, Show)
+priv enum LayoutMsg {
+    Hit,
+}
+
+test "text metrics scale character count and line height" {
+    assert text_width("abcd", 10.0) == 24.0
+    assert text_width("", 10.0) == 0.0
+    assert text_width("aé", 10.0) == 12.0
+    assert text_height(10.0) == 14.0
+}
+
+test "layout sets root bounds to the clamped viewport" {
+    let t: Tree<LayoutMsg> = Tree.new("root", Kind.Panel, Style.default())
+    layout(mut t, 400.0, 300.0)
+    assert t.nodes[0].bounds == Rect.new(0.0, 0.0, 400.0, 300.0)
+
+    let zero: Tree<LayoutMsg> = Tree.new("root", Kind.Panel, Style.default())
+    layout(mut zero, 0.0, 0.0)
+    assert zero.nodes[0].bounds == Rect.new(0.0, 0.0, 0.0, 0.0)
+
+    let neg: Tree<LayoutMsg> = Tree.new("root", Kind.Panel, Style.default())
+    layout(mut neg, -10.0, -20.0)
+    assert neg.nodes[0].bounds == Rect.new(0.0, 0.0, 0.0, 0.0)
+}
+
+test "Col stacks Hug labels with padding and gap" {
+    let label_style = Style { font_size: 10.0, ..Style.default() }
+    let root_style = Style { pad: Insets.all(10.0), gap: 5.0, ..Style.default() }
+    let t: Tree<LayoutMsg> = Tree.new("root", Kind.Col, root_style)
+    let a: u64 = Tree.add(mut t, 0, "a", Kind.Label { text: "A" }, label_style, .Hug, .Hug)
+    let b: u64 = Tree.add(mut t, 0, "b", Kind.Label { text: "B" }, label_style, .Hug, .Hug)
+    layout(mut t, 200.0, 100.0)
+    assert t.nodes[a].bounds == Rect.new(10.0, 10.0, 6.0, 14.0)
+    assert t.nodes[b].bounds == Rect.new(10.0, 29.0, 6.0, 14.0)
+}
+
+test "Panel lays out children vertically like Col" {
+    let label_style = Style { font_size: 10.0, ..Style.default() }
+    let root_style = Style { pad: Insets.all(4.0), gap: 2.0, ..Style.default() }
+    let t: Tree<LayoutMsg> = Tree.new("root", Kind.Panel, root_style)
+    let a: u64 = Tree.add(mut t, 0, "a", Kind.Label { text: "A" }, label_style, .Hug, .Hug)
+    let b: u64 = Tree.add(mut t, 0, "b", Kind.Label { text: "B" }, label_style, .Hug, .Hug)
+    layout(mut t, 100.0, 100.0)
+    assert t.nodes[a].bounds == Rect.new(4.0, 4.0, 6.0, 14.0)
+    assert t.nodes[b].bounds == Rect.new(4.0, 20.0, 6.0, 14.0)
+}
+
+test "Row shares remaining width across Fill children" {
+    let root_style = Style { gap: 10.0, ..Style.default() }
+    let t: Tree<LayoutMsg> = Tree.new("root", Kind.Row, root_style)
+    let fixed: u64 = Tree.add(mut t, 0, "fixed", Kind.Spacer, Style.default(), .Fixed(100.0), .Fixed(20.0))
+    let f1: u64 = Tree.add(mut t, 0, "f1", Kind.Spacer, Style.default(), .Fill, .Fixed(20.0))
+    let f2: u64 = Tree.add(mut t, 0, "f2", Kind.Spacer, Style.default(), .Fill, .Fixed(20.0))
+    layout(mut t, 300.0, 50.0)
+    assert t.nodes[fixed].bounds == Rect.new(0.0, 0.0, 100.0, 20.0)
+    assert t.nodes[f1].bounds == Rect.new(110.0, 0.0, 90.0, 20.0)
+    assert t.nodes[f2].bounds == Rect.new(210.0, 0.0, 90.0, 20.0)
+}
+
+test "Row Fill shares 80 as two 40s when 200 wide" {
+    let root_style = Style { gap: 10.0, ..Style.default() }
+    let t: Tree<LayoutMsg> = Tree.new("root", Kind.Row, root_style)
+    let fixed: u64 = Tree.add(mut t, 0, "fixed", Kind.Spacer, Style.default(), .Fixed(100.0), .Hug)
+    let f1: u64 = Tree.add(mut t, 0, "f1", Kind.Spacer, Style.default(), .Fill, .Hug)
+    let f2: u64 = Tree.add(mut t, 0, "f2", Kind.Spacer, Style.default(), .Fill, .Hug)
+    layout(mut t, 200.0, 50.0)
+    assert t.nodes[fixed].bounds.x == 0.0
+    assert t.nodes[fixed].bounds.w == 100.0
+    assert t.nodes[f1].bounds.x == 110.0
+    assert t.nodes[f1].bounds.w == 40.0
+    assert t.nodes[f2].bounds.x == 160.0
+    assert t.nodes[f2].bounds.w == 40.0
+}
+
+test "Fill children with gap at least available width get zero size" {
+    let root_style = Style { gap: 20.0, ..Style.default() }
+    let t: Tree<LayoutMsg> = Tree.new("root", Kind.Row, root_style)
+    let a: u64 = Tree.add(mut t, 0, "a", Kind.Spacer, Style.default(), .Fill, .Fixed(10.0))
+    let b: u64 = Tree.add(mut t, 0, "b", Kind.Spacer, Style.default(), .Fill, .Fixed(10.0))
+    layout(mut t, 20.0, 30.0)
+    assert t.nodes[a].bounds == Rect.new(0.0, 0.0, 0.0, 10.0)
+    assert t.nodes[b].bounds == Rect.new(20.0, 0.0, 0.0, 10.0)
+    assert t.nodes[a].bounds.w >= 0.0
+    assert t.nodes[b].bounds.w >= 0.0
+}
+
+test "Fixed child larger than Row overflows but keeps its width" {
+    let t: Tree<LayoutMsg> = Tree.new("root", Kind.Row, Style.default())
+    let big: u64 = Tree.add(mut t, 0, "big", Kind.Spacer, Style.default(), .Fixed(80.0), .Fixed(10.0))
+    layout(mut t, 50.0, 20.0)
+    assert t.nodes[0].bounds == Rect.new(0.0, 0.0, 50.0, 20.0)
+    assert t.nodes[big].bounds == Rect.new(0.0, 0.0, 80.0, 10.0)
+}
+
+test "Fixed sizes clamp at zero and fills floor at zero" {
+    let t: Tree<LayoutMsg> = Tree.new("root", Kind.Col, Style.default())
+    let neg: u64 = Tree.add(mut t, 0, "neg", Kind.Spacer, Style.default(), .Fixed(-5.0), .Fixed(-7.0))
+    let fill: u64 = Tree.add(mut t, 0, "fill", Kind.Spacer, Style.default(), .Fill, .Fill)
+    layout(mut t, 100.0, 30.0)
+    assert t.nodes[neg].bounds == Rect.new(0.0, 0.0, 0.0, 0.0)
+    assert t.nodes[fill].bounds == Rect.new(0.0, 0.0, 100.0, 30.0)
+}
+
+test "Nested Panel > Row > Button includes the button style padding" {
+    let button_style = Style {
+        pad: Insets.xy(6.0, 4.0),
+        font_size: 10.0,
+        ..Style.default()
+    }
+    let t: Tree<LayoutMsg> = Tree.new("root", Kind.Panel, Style { pad: Insets.all(8.0), ..Style.default() })
+    let row: u64 = Tree.add(mut t, 0, "row", Kind.Row, Style.default(), .Hug, .Hug)
+    let button: u64 = Tree.add(
+        mut t,
+        row,
+        "button",
+        Kind.Button { text: "OK", action: Option.None },
+        button_style,
+        .Hug,
+        .Hug,
+    )
+    layout(mut t, 200.0, 100.0)
+    assert t.nodes[0].bounds == Rect.new(0.0, 0.0, 200.0, 100.0)
+    assert t.nodes[row].bounds == Rect.new(8.0, 8.0, 24.0, 22.0)
+    assert t.nodes[button].bounds == Rect.new(8.0, 8.0, 24.0, 22.0)
+}
+
+test "Empty Row and Col get padding-only Hug sizes" {
+    let t: Tree<LayoutMsg> = Tree.new("root", Kind.Col, Style.default())
+    let row: u64 = Tree.add(
+        mut t,
+        0,
+        "row",
+        Kind.Row,
+        Style { pad: Insets.all(4.0), ..Style.default() },
+        .Hug,
+        .Hug,
+    )
+    let col: u64 = Tree.add(
+        mut t,
+        0,
+        "col",
+        Kind.Col,
+        Style { pad: Insets.all(3.0), ..Style.default() },
+        .Hug,
+        .Hug,
+    )
+    layout(mut t, 100.0, 100.0)
+    assert t.nodes[row].bounds == Rect.new(0.0, 0.0, 8.0, 8.0)
+    assert t.nodes[col].bounds == Rect.new(0.0, 8.0, 6.0, 6.0)
+}
+
+test "Empty Tabs gets padding-only Hug size" {
+    let labels: Vec<str> = []
+    let actions: Vec<LayoutMsg> = []
+    let tabs_style = Style {
+        pad: Insets.all(3.0),
+        font_size: 10.0,
+        gap: 5.0,
+        ..Style.default()
+    }
+    let t: Tree<LayoutMsg> = Tree.new("root", Kind.Panel, Style.default())
+    let tabs: u64 = Tree.add(
+        mut t,
+        0,
+        "tabs",
+        Kind.Tabs { labels, selected: 0u64, actions },
+        tabs_style,
+        .Hug,
+        .Hug,
+    )
+    layout(mut t, 100.0, 100.0)
+    assert t.nodes[tabs].bounds == Rect.new(0.0, 0.0, 6.0, 6.0)
+}
+
+test "Tabs Hug size sums label widths, gaps and padding" {
+    let tabs_style = Style {
+        pad: Insets.all(4.0),
+        gap: 5.0,
+        font_size: 10.0,
+        ..Style.default()
+    }
+    let t: Tree<LayoutMsg> = Tree.new("root", Kind.Panel, Style.default())
+    let tabs: u64 = Tree.add(
+        mut t,
+        0,
+        "tabs",
+        Kind.Tabs { labels: ["A", "BB"], selected: 0u64, actions: [LayoutMsg.Hit, LayoutMsg.Hit] },
+        tabs_style,
+        .Hug,
+        .Hug,
+    )
+    layout(mut t, 200.0, 100.0)
+    assert t.nodes[tabs].bounds == Rect.new(0.0, 0.0, 31.0, 22.0)
+}
+
+test "Labels include padding in Hug size" {
+    let label_style = Style {
+        pad: Insets.xy(4.0, 2.0),
+        font_size: 10.0,
+        ..Style.default()
+    }
+    let t: Tree<LayoutMsg> = Tree.new("root", Kind.Panel, Style.default())
+    let label: u64 = Tree.add(mut t, 0, "label", Kind.Label { text: "A" }, label_style, .Hug, .Hug)
+    layout(mut t, 100.0, 100.0)
+    assert t.nodes[label].bounds == Rect.new(0.0, 0.0, 14.0, 18.0)
+}
+
+test "Progress and Spacer Hug sizes follow content metrics" {
+    let t: Tree<LayoutMsg> = Tree.new("root", Kind.Col, Style.default())
+    let progress: u64 = Tree.add(mut t, 0, "progress", Kind.Progress { value: 0.5 }, Style.default(), .Hug, .Hug)
+    let spacer: u64 = Tree.add(mut t, 0, "spacer", Kind.Spacer, Style.default(), .Hug, .Hug)
+    layout(mut t, 100.0, 100.0)
+    assert t.nodes[progress].bounds == Rect.new(0.0, 0.0, 0.0, 6.0)
+    assert t.nodes[spacer].bounds == Rect.new(0.0, 6.0, 0.0, 0.0)
+}
+
+test "Cross-axis Fill children fill parent inner cross size" {
+    let label_style = Style { font_size: 10.0, ..Style.default() }
+    let row: Tree<LayoutMsg> = Tree.new(
+        "root",
+        Kind.Row,
+        Style { pad: Insets.all(5.0), ..Style.default() },
+    )
+    let stretch: u64 = Tree.add(mut row, 0, "stretch", Kind.Label { text: "A" }, label_style, .Hug, .Fill)
+    let hug: u64 = Tree.add(mut row, 0, "hug", Kind.Label { text: "B" }, label_style, .Hug, .Hug)
+    layout(mut row, 200.0, 100.0)
+    assert row.nodes[stretch].bounds == Rect.new(5.0, 5.0, 6.0, 90.0)
+    assert row.nodes[hug].bounds == Rect.new(11.0, 5.0, 6.0, 14.0)
+
+    let col: Tree<LayoutMsg> = Tree.new("root", Kind.Col, Style.default())
+    let fill_w: u64 = Tree.add(mut col, 0, "fill_w", Kind.Label { text: "A" }, label_style, .Fill, .Hug)
+    let hug_w: u64 = Tree.add(mut col, 0, "hug_w", Kind.Label { text: "B" }, label_style, .Hug, .Hug)
+    layout(mut col, 300.0, 100.0)
+    assert col.nodes[fill_w].bounds == Rect.new(0.0, 0.0, 300.0, 14.0)
+    assert col.nodes[hug_w].bounds == Rect.new(0.0, 14.0, 6.0, 14.0)
+}
