@@ -1,3 +1,3 @@
-# kingkitblood
+# KingKitBlood
 
-KingKit retained-mode GUI proof in Blood
+KingKit's retained-mode GUI core modelled in Blood. Work in progress.

@@ -1,0 +1,5 @@
+namespace kingkitblood
+
+pub fn version() -> str {
+    "0.1.0"
+}
