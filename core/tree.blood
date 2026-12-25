@@ -1,0 +1,80 @@
+/// Keyed widget tree stored in a flat arena.
+namespace kingkitblood
+
+/// How a node claims space along one axis during layout.
+@derive(Copy, Eq, Show)
+pub enum Sizing {
+    Hug,
+    Fill,
+    Fixed(f32),
+}
+
+/// What a node renders and which message it can emit.
+pub enum Kind<M> {
+    Panel,
+    Row,
+    Col,
+    Label { pub text: str },
+    Button { pub text: str, pub action: Option<M> },
+    Toggle { pub text: str, pub checked: bool, pub action: Option<M> },
+    Progress { pub value: f32 },
+    Tabs { pub labels: Vec<str>, pub selected: u64, pub actions: Vec<M> },
+    Spacer,
+}
+
+/// One widget in the arena. `children` holds indices into `Tree.nodes`, in insertion order.
+pub struct Node<M> {
+    pub key: str,
+    pub kind: Kind<M>,
+    pub style: Style,
+    pub w: Sizing,
+    pub h: Sizing,
+    pub bounds: Rect,
+    pub children: Vec<u64>,
+}
+
+/// A widget tree stored in a flat arena. Index 0 is the root.
+pub struct Tree<M> {
+    pub nodes: Vec<Node<M>>,
+}
+
+/// Creates a tree whose single root node uses `key` and `kind`, with `Fill` sizing and zero bounds.
+pub fn Tree.new<M: std.Clone>(key: str, kind: Kind<M>, style: Style) -> Tree<M> {
+    let nodes: Vec<Node<M>> = Vec.new<Node<M>>()
+    nodes.push(Node<M> {
+        key: key.clone(),
+        kind: kind.clone(),
+        style,
+        w: .Fill,
+        h: .Fill,
+        bounds: Rect.new(0.0, 0.0, 0.0, 0.0),
+        children: Vec.new<u64>(),
+    })
+    Tree<M> { nodes }
+}
+
+/// Appends a child node, links it to `parent`, and returns its index.
+pub fn Tree.add<M: std.Clone>(mut t: Tree<M>, parent: u64, key: str, kind: Kind<M>, style: Style, w: Sizing, h: Sizing) -> u64 {
+    let idx: u64 = t.nodes.len()
+    t.nodes.push(Node<M> {
+        key: key.clone(),
+        kind: kind.clone(),
+        style,
+        w,
+        h,
+        bounds: Rect.new(0.0, 0.0, 0.0, 0.0),
+        children: Vec.new<u64>(),
+    })
+    t.nodes[parent].children.push(idx)
+    idx
+}
+
+/// Returns the index of the first node whose key equals `key`, in index order.
+pub fn Tree.find<M>(t: Tree<M>, key: str) -> Option<u64> {
+    for i: u64 in 0..t.nodes.len() {
+        if t.nodes[i].key == key {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}

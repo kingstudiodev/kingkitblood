@@ -1,0 +1,109 @@
+/// Unit tests for `core/tree.blood`.
+namespace kingkitblood
+
+@derive(Copy, Eq, Show)
+priv enum TestMsg {
+    Hit,
+}
+
+test "Tree.new creates one Fill root with zero bounds" {
+    let t: Tree<TestMsg> = Tree.new("root", Kind.Panel, Style.default())
+    assert t.nodes.len() == 1
+    assert t.nodes[0].key == "root"
+    assert t.nodes[0].style == Style.default()
+    assert t.nodes[0].bounds == Rect.new(0.0, 0.0, 0.0, 0.0)
+    assert t.nodes[0].w == Sizing.Fill
+    assert t.nodes[0].h == Sizing.Fill
+    assert t.nodes[0].children.len() == 0
+    assert t.nodes[0].kind is Kind.Panel
+}
+
+test "Tree.add appends children in order and links them to the parent" {
+    let t: Tree<TestMsg> = Tree.new("root", Kind.Panel, Style.default())
+    let first: u64 = Tree.add(mut t, 0, "a", Kind.Label { text: "A" }, Style.default(), .Hug, .Fixed(24.0))
+    let second: u64 = Tree.add(mut t, 0, "b", Kind.Spacer, Style.default(), .Fill, .Hug)
+    assert first == 1
+    assert second == 2
+    assert t.nodes.len() == 3
+    assert t.nodes[0].children.len() == 2
+    assert t.nodes[0].children[0] == first
+    assert t.nodes[0].children[1] == second
+    assert t.nodes[first].key == "a"
+    assert t.nodes[first].w == Sizing.Hug
+    assert t.nodes[first].h == Sizing.Fixed(24.0)
+    assert t.nodes[first].bounds == Rect.new(0.0, 0.0, 0.0, 0.0)
+    assert t.nodes[first].children.len() == 0
+    assert t.nodes[second].bounds == Rect.new(0.0, 0.0, 0.0, 0.0)
+}
+
+test "Tree.find locates root and nested child by key" {
+    let t: Tree<TestMsg> = Tree.new("root", Kind.Panel, Style.default())
+    let row: u64 = Tree.add(mut t, 0, "row", Kind.Row, Style.default(), .Fill, .Hug)
+    let ok: u64 = Tree.add(mut t, row, "ok", Kind.Button { text: "OK", action: Option.Some(TestMsg.Hit) }, Style.default(), .Hug, .Hug)
+    assert Tree.find(t, "root") == Option.Some(0u64)
+    assert Tree.find(t, "row") == Option.Some(row)
+    assert Tree.find(t, "ok") == Option.Some(ok)
+    assert Tree.find(t, "missing").is_none()
+    assert t.nodes[row].children.len() == 1
+    assert t.nodes[row].children[0] == ok
+}
+
+test "Tree.find returns the first index for duplicate keys" {
+    let t: Tree<TestMsg> = Tree.new("root", Kind.Panel, Style.default())
+    let first: u64 = Tree.add(mut t, 0, "dup", Kind.Label { text: "one" }, Style.default(), .Hug, .Hug)
+    let second: u64 = Tree.add(mut t, 0, "dup", Kind.Label { text: "two" }, Style.default(), .Hug, .Hug)
+    assert first == 1
+    assert second == 2
+    assert Tree.find(t, "dup") == Option.Some(first)
+}
+
+test "Tree accepts a custom message enum and every Kind variant" {
+    let t: Tree<TestMsg> = Tree.new("root", Kind.Col, Style.default())
+    let label: u64 = Tree.add(mut t, 0, "label", Kind.Label { text: "Count" }, Style.default(), .Hug, .Hug)
+    let button: u64 = Tree.add(mut t, 0, "button", Kind.Button { text: "Go", action: Option.Some(TestMsg.Hit) }, Style.default(), .Hug, .Fixed(32.0))
+    let toggle: u64 = Tree.add(mut t, 0, "toggle", Kind.Toggle { text: "On", checked: true, action: Option.None }, Style.default(), .Hug, .Hug)
+    let progress: u64 = Tree.add(mut t, 0, "progress", Kind.Progress { value: 0.5 }, Style.default(), .Fill, .Fixed(6.0))
+    let tabs: u64 = Tree.add(mut t, 0, "tabs", Kind.Tabs { labels: ["One", "Two"], selected: 1u64, actions: [TestMsg.Hit, TestMsg.Hit] }, Style.default(), .Hug, .Hug)
+    Tree.add(mut t, 0, "spacer", Kind.Spacer, Style.default(), .Fill, .Fill)
+    assert t.nodes.len() == 7
+    assert Tree.find(t, "label") == Option.Some(label)
+    assert Tree.find(t, "button") == Option.Some(button)
+    assert Tree.find(t, "toggle") == Option.Some(toggle)
+    assert Tree.find(t, "progress") == Option.Some(progress)
+    assert Tree.find(t, "tabs") == Option.Some(tabs)
+    match t.nodes[label].kind {
+        .Label { text } => assert text == "Count",
+        _ => assert false,
+    }
+    match t.nodes[button].kind {
+        .Button { text, action } => {
+            assert text == "Go"
+            assert action == Option.Some(TestMsg.Hit)
+        },
+        _ => assert false,
+    }
+    match t.nodes[toggle].kind {
+        .Toggle { text, checked, action } => {
+            assert text == "On"
+            assert checked
+            assert action.is_none()
+        },
+        _ => assert false,
+    }
+    match t.nodes[progress].kind {
+        .Progress { value } => assert value == 0.5,
+        _ => assert false,
+    }
+    match t.nodes[tabs].kind {
+        .Tabs { labels, selected, actions } => {
+            assert labels.len() == 2
+            assert labels[0] == "One"
+            assert labels[1] == "Two"
+            assert selected == 1
+            assert actions.len() == 2
+            assert actions[0] == TestMsg.Hit
+        },
+        _ => assert false,
+    }
+    assert t.nodes[6].kind is Kind.Spacer
+}
