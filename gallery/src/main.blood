@@ -1,4 +1,9 @@
+/// Native window entry for the KingKitBlood gallery.
 namespace kingkitblood.gallery
 
-pub fn main() {
+/// Opens the gallery window on the `ui` backend.
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        ui.run("KingKitBlood Gallery", 900.0, 620.0, State { page: Page.Widgets }, draw, on)
+    }
 }

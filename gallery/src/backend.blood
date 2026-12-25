@@ -1,0 +1,220 @@
+/// Native `ui` backend: renders the KingKitBlood display list into a `ui.View<Msg>`
+/// and routes `ui` click regions back to gallery messages.
+namespace kingkitblood.gallery
+
+priv fn channel(v: f32) -> u8 {
+    let c: f32 = if v <= 0.0 {
+        0.0
+    } else if v >= 1.0 {
+        1.0
+    } else {
+        v
+    }
+    (c * 255.0 + 0.5).to_u8()
+}
+
+priv fn alpha(v: f32) -> f32 {
+    if v <= 0.0 {
+        0.0
+    } else if v >= 1.0 {
+        1.0
+    } else {
+        v
+    }
+}
+
+priv fn to_ui_color(c: kingkitblood.Color) -> ui.Color {
+    ui.Color.srgb(channel(c.r), channel(c.g), channel(c.b), alpha(c.a))
+}
+
+priv fn place_box(key: str, x: f32, y: f32) -> ui.Box {
+    ui.Box {
+        w: .Fill,
+        h: .Fill,
+        pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 },
+    }
+}
+
+priv fn render_rect(
+    mut v: ui.View<Msg>,
+    key: str,
+    bounds: kingkitblood.Rect,
+    color: kingkitblood.Color,
+    radius: f32,
+    border: kingkitblood.Color,
+    border_w: f32,
+) {
+    if bounds.w <= 0.0 || bounds.h <= 0.0 {
+        return
+    }
+    let bg: Option<ui.Color> = if color.a > 0.0 { Option.Some(to_ui_color(color)) } else { Option.None }
+    let has_border = border_w > 0.0 && border.a > 0.0
+    let border_color: Option<ui.Color> = if has_border { Option.Some(to_ui_color(border)) } else { Option.None }
+    let st = v.style(ui.Style {
+        bg,
+        radius,
+        border_w: if has_border { border_w } else { 0.0 },
+        border: border_color,
+    })
+    v.stack("cell_${key}", place_box(key, bounds.x, bounds.y)) { mut v =>
+        v.rect("r", ui.Box { style: st, w: .Fixed(bounds.w), h: .Fixed(bounds.h) })
+    }
+}
+
+priv fn render_text(
+    mut v: ui.View<Msg>,
+    key: str,
+    at: kingkitblood.Point,
+    text: str,
+    size: f32,
+    color: kingkitblood.Color,
+) {
+    if text.is_empty() || size <= 0.0 {
+        return
+    }
+    let st = v.style(ui.Style {
+        color: Option.Some(to_ui_color(color)),
+        font: ui.Font.sized(size, ui.FACE_REGULAR),
+    })
+    v.stack("cell_${key}", place_box(key, at.x, at.y)) { mut v =>
+        v.text("t", text.clone(), st)
+    }
+}
+
+priv fn render_line(
+    mut v: ui.View<Msg>,
+    key: str,
+    a: kingkitblood.Point,
+    b: kingkitblood.Point,
+    color: kingkitblood.Color,
+    width: f32,
+) {
+    if width <= 0.0 || color.a <= 0.0 {
+        return
+    }
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let x: f32 = if dx < 0.0 { b.x } else { a.x }
+    let y: f32 = if dy < 0.0 { b.y } else { a.y }
+    let horizontal = dy.abs() < 0.0001
+    let vertical = dx.abs() < 0.0001
+    let w: f32 = if horizontal {
+        dx.abs()
+    } else if vertical {
+        width
+    } else {
+        dx.abs() + width
+    }
+    let h: f32 = if horizontal {
+        width
+    } else if vertical {
+        dy.abs()
+    } else {
+        dy.abs() + width
+    }
+    let st = v.style(ui.Style {
+        bg: Option.Some(to_ui_color(color)),
+        radius: width / 2.0,
+    })
+    v.stack("cell_${key}", place_box(key, x, y)) { mut v =>
+        v.rect("l", ui.Box { style: st, w: .Fixed(w), h: .Fixed(h) })
+    }
+}
+
+priv fn render_ops(mut v: ui.View<Msg>, ops: Vec<kingkitblood.Op>) {
+    let i: u64 = 0
+    for op in ops {
+        let key = "op${i}"
+        match op {
+            .Rect { bounds, color, radius, border, border_w } => {
+                render_rect(mut v, key, bounds, color, radius, border, border_w)
+            },
+            .Text { at, text, size, color } => {
+                render_text(mut v, key, at, text, size, color)
+            },
+            .Line { a, b, color, width } => {
+                render_line(mut v, key, a, b, color, width)
+            },
+        }
+        i += 1
+    }
+}
+
+priv fn hit_region(
+    mut v: ui.View<Msg>,
+    key: str,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    msg: Msg,
+) {
+    if w <= 0.0 || h <= 0.0 {
+        return
+    }
+    v.stack("hitcell_${key}", place_box(key, x, y)) { mut v =>
+        v.rect("area", ui.Box { w: .Fixed(w), h: .Fixed(h) })
+        v.on_click(msg)
+    }
+}
+
+priv fn render_hits(mut v: ui.View<Msg>, t: kingkitblood.Tree<Msg>) {
+    let n = t.nodes.len()
+    for i in 0..n {
+        let key: str = t.nodes[i].key.clone()
+        let bounds = t.nodes[i].bounds
+        match t.nodes[i].kind {
+            .Button { action, .. } => match action {
+                .Some(msg) => hit_region(mut v, key, bounds.x, bounds.y, bounds.w, bounds.h, msg),
+                .None => (),
+            },
+            .Toggle { action, .. } => match action {
+                .Some(msg) => hit_region(mut v, key, bounds.x, bounds.y, bounds.w, bounds.h, msg),
+                .None => (),
+            },
+            .Tabs { labels, actions, .. } => {
+                let count = labels.len()
+                if count > 0 && actions.len() >= count {
+                    let inner = bounds.inset(t.nodes[i].style.pad)
+                    let slot_w = inner.w / count.to_f32()
+                    if slot_w > 0.0 && inner.h > 0.0 {
+                        for j in 0..count {
+                            let msg: Msg = actions[j]
+                            let x = inner.x + slot_w * j.to_f32()
+                            hit_region(
+                                mut v,
+                                "${key}_${j}",
+                                x,
+                                inner.y,
+                                slot_w,
+                                inner.h,
+                                msg,
+                            )
+                        }
+                    }
+                }
+            },
+            _ => (),
+        }
+    }
+}
+
+/// Builds the gallery tree and runtime for the current viewport, renders its
+/// display list with absolute placement, and attaches click regions for the
+/// interactive nodes.
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let width = v.width()
+    let height = v.height()
+    let tree = build_tree(s)
+    let rt = kingkitblood.Runtime.new(tree, width, height)
+    v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        render_ops(mut v, rt.display.ops)
+        render_hits(mut v, rt.tree)
+    }
+}
+
+/// Routes a gallery message through `State.update`.
+pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let _ = State.update(mut s, move msg)
+    move cmds
+}
