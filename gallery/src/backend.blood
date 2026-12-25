@@ -345,12 +345,17 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let rt = kingkitblood.Runtime.new(tree, width, height)
     let ops = rt.display.ops
     v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Quit)
         render_ops(mut v, ops, rt.tree)
     }
 }
 
-/// Routes a gallery message through `State.update`.
+/// Routes a gallery message through `State.update`; Escape quits.
 pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    let _ = State.update(mut s, move msg)
+    if msg is Msg.Quit {
+        cmds.quit()
+    } else {
+        let _ = State.update(mut s, move msg)
+    }
     move cmds
 }

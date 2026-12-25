@@ -225,6 +225,12 @@ test "State.update Tab accepts 0 and 1 and ignores invalid or unchanged tabs" {
     assert s2.tab == 1
 }
 
+test "State.update Quit leaves state unchanged" {
+    let s = State { page: Page.Widgets, clicks: 3 }
+    assert !s.update(Msg.Quit)
+    assert s.clicks == 3
+}
+
 test "State.update Go changes page and rejects the current page" {
     let s = State { page: Page.Widgets }
     assert !s.update(Msg.Go(Page.Widgets))

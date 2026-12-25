@@ -82,6 +82,8 @@ State --build_tree--> Tree<Msg> --layout--> laid-out Tree --display.build--> Dis
 ~/.blood/bin/blood run kingkitblood.gallery.main
 ```
 
+Press Escape or close the window to exit the gallery.
+
 ## Verified on this machine
 
 - `~/.blood/bin/blood check` -> `ok: check`

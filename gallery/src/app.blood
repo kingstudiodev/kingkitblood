@@ -19,6 +19,7 @@ pub enum Msg {
     ToggleA,
     ToggleB,
     Tab(u64),
+    Quit,
 }
 
 /// Mutable gallery state; all fields except `page` have demo defaults.
@@ -58,6 +59,7 @@ pub fn State.update(mut s: State, move msg: Msg) -> bool {
             s.dark = !s.dark
             true
         },
+        .Quit => false,
         .ToggleA => {
             s.checked_a = !s.checked_a
             true
