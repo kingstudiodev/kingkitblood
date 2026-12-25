@@ -93,7 +93,11 @@ priv fn contribution<M>(t: Tree<M>, idx: u64) -> Size {
 }
 
 /// Sets bounds for the root to the clamped viewport and lays out every reachable node.
+/// An empty tree is left untouched.
 pub fn layout<M>(mut t: Tree<M>, width: f32, height: f32) {
+    if t.nodes.len() == 0 {
+        return
+    }
     let rect = Rect.new(0.0, 0.0, nonneg(width), nonneg(height))
     arrange(mut t, 0, rect)
 }

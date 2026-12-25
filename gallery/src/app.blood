@@ -100,6 +100,16 @@ priv fn row_style(th: kingkitblood.Theme, gap: f32) -> kingkitblood.Style {
     }
 }
 
+priv fn hover_of(th: kingkitblood.Theme, base: kingkitblood.Color) -> kingkitblood.Color {
+    let t: f32 = 0.16
+    kingkitblood.Color {
+        r: base.r + (th.text.r - base.r) * t,
+        g: base.g + (th.text.g - base.g) * t,
+        b: base.b + (th.text.b - base.b) * t,
+        a: base.a,
+    }
+}
+
 priv fn button_style(th: kingkitblood.Theme, active: bool) -> kingkitblood.Style {
     if active {
         kingkitblood.Style {
@@ -107,6 +117,7 @@ priv fn button_style(th: kingkitblood.Theme, active: bool) -> kingkitblood.Style
             fg: .Some(th.accent_text),
             border: .Some(th.accent),
             border_w: 1.0,
+            hover_bg: .Some(hover_of(th, th.accent)),
             pad: kingkitblood.Insets.xy(12.0, 6.0),
             radius: 4.0,
             font_size: 14.0,
@@ -118,6 +129,7 @@ priv fn button_style(th: kingkitblood.Theme, active: bool) -> kingkitblood.Style
             fg: .Some(th.text),
             border: .Some(th.border),
             border_w: 1.0,
+            hover_bg: .Some(hover_of(th, th.bg)),
             pad: kingkitblood.Insets.xy(12.0, 6.0),
             radius: 4.0,
             font_size: 14.0,
@@ -132,7 +144,7 @@ priv fn toggle_style(th: kingkitblood.Theme) -> kingkitblood.Style {
         fg: .Some(th.text),
         border: .Some(th.border),
         border_w: 1.0,
-        hover_bg: .Some(th.border),
+        hover_bg: .Some(hover_of(th, th.bg)),
         pad: kingkitblood.Insets.xy(10.0, 6.0),
         radius: 4.0,
         font_size: 14.0,
@@ -146,6 +158,7 @@ priv fn tabs_style(th: kingkitblood.Theme) -> kingkitblood.Style {
         fg: .Some(th.text),
         border: .Some(th.border),
         border_w: 1.0,
+        hover_bg: .Some(hover_of(th, th.bg)),
         pad: kingkitblood.Insets.xy(8.0, 4.0),
         gap: 8.0,
         radius: 4.0,

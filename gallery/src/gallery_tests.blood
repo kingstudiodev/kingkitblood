@@ -448,6 +448,34 @@ test "every node has a non-empty unique key across pages and themes" {
     assert keys_valid(checked)
 }
 
+test "interactive controls define hover backgrounds distinct from their fill" {
+    let t = build_tree(State { page: Page.Widgets })
+    for key in ["nav_widgets", "nav_layout", "nav_theme", "add_one", "reset", "toggle_a", "toggle_b", "tabs"] {
+        let st = style_of(t, key)
+        let .Some(bg) = st.bg else {
+            assert false
+            return
+        }
+        let .Some(hover) = st.hover_bg else {
+            assert false
+            return
+        }
+        assert hover != bg
+    }
+    let active = build_tree(State { page: Page.Widgets, dark: false })
+    let active_st = style_of(active, "nav_widgets")
+    let .Some(active_bg) = active_st.bg else {
+        assert false
+        return
+    }
+    let .Some(active_hover) = active_st.hover_bg else {
+        assert false
+        return
+    }
+    assert active_bg == kingkitblood.Theme.light().accent
+    assert active_hover != active_bg
+}
+
 test "built tree lays out and dispatches widget clicks" {
     let t = build_tree(State { page: Page.Widgets })
     let r = kingkitblood.Runtime.new(t, 900.0, 620.0)

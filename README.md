@@ -7,7 +7,8 @@ Blood `ui` package.
 
 - **Deterministic core (`core/`, package `kingkitblood`)**, independent of `ui`:
   - geometry primitives, colors/themes, and widget styles (`geom.blood`, `style.blood`);
-  - a keyed widget tree arena with unique keys per node (`tree.blood`);
+  - a keyed widget tree arena (`tree.blood`); keys are caller-provided, and the gallery
+    builder plus its tests keep every node key unique;
   - two-pass box layout for `Row`, `Col`, `Panel`, `Label`, `Button`, `Toggle`, `Tabs`,
     `Progress`, and `Spacer` with `Fixed`, `Fill`, and `Hug` sizing (`layout.blood`);
   - a display list of `Rect`, `Text`, and `Line` ops in paint order (`display.blood`);
@@ -19,9 +20,10 @@ Blood `ui` package.
   and core click dispatch.
 - **`ui` backend (`gallery/src/backend.blood`)**: builds the tree/runtime at the current viewport
   size, converts core sRGB colors to `ui.Color.srgb`, renders the display list into
-  `ui.View<Msg>` with absolute placement, and attaches `v.on_click` regions for buttons,
-  toggles, and each tab slot. `gallery/src/main.blood` opens a `900 x 620` window via
-  `ui.run` (`provide { ui.WindowHost }`).
+  `ui.View<Msg>` with absolute placement, and attaches `v.on_click` plus
+  `ui.Style.hover_bg` to buttons and toggles on their painted rects and to per-slot clickable
+  `Tabs` regions (gallery controls define theme-derived hover colors). `gallery/src/main.blood`
+  opens a `900 x 620` window via `ui.run` (`provide { ui.WindowHost }`).
 - **Compile-level proof of the native path**: `blood check gallery/` and workspace `blood check`
   pass; `gallery` lint is clean. Native window execution is not verified on this machine
   (see below).
@@ -44,8 +46,9 @@ State --build_tree--> Tree<Msg> --layout--> laid-out Tree --display.build--> Dis
 - `gallery/` depends on `kingkitblood` and the locked `ui` package. `backend.blood` treats the
   core display list as the source of truth: every `Rect` becomes a styled `v.rect`, every `Text`
   becomes `v.text` at its laid-out `at` point with `ui.Font.sized`, and `Line` becomes a thin
-  rect. Interactive regions are emitted from `Runtime.tree` node bounds (and tab slot geometry)
-  as transparent clickable rects carrying the node's `Msg`.
+  rect. Interactive ops are matched to `Runtime.tree` node bounds: buttons and toggles carry
+  their `Msg` and `Style.hover_bg` on the painted rect itself, and `Tabs` emit per-slot
+  clickable regions with `Style.hover_bg` and `actions[i]` using the core slot geometry.
 - Each state change rebuilds the tree, re-runs layout, and rebuilds the display list.
 
 ## Layout
@@ -83,9 +86,9 @@ State --build_tree--> Tree<Msg> --layout--> laid-out Tree --display.build--> Dis
 
 - `~/.blood/bin/blood check` -> `ok: check`
 - `~/.blood/bin/blood check gallery/` -> `ok: check`
-- `~/.blood/bin/blood test --engine vm` -> 75 passed (59 core, 16 gallery), 0 failed
-- `~/.blood/bin/blood test core/ --engine vm` -> 59 passed
-- `~/.blood/bin/blood test gallery/ --engine vm` -> 16 passed
+- `~/.blood/bin/blood test --engine vm` -> 77 passed (60 core, 17 gallery), 0 failed
+- `~/.blood/bin/blood test core/ --engine vm` -> 60 passed
+- `~/.blood/bin/blood test gallery/ --engine vm` -> 17 passed
 - `~/.blood/bin/blood lint gallery/` -> `ok: 0 lint findings`
 
 ## Environment limits
@@ -106,5 +109,6 @@ State --build_tree--> Tree<Msg> --layout--> laid-out Tree --display.build--> Dis
 - Text layout uses the deterministic estimated metrics in `core/layout.blood`; the native
   `ui` backend uses the host shaper's glyphs at the same point sizes.
 - Single surface, no damage tracking: every state change rebuilds layout and the display list.
-- Hover uses `ui`'s own hover styling for interactive regions; pointer-move routing back into
-  `Runtime.pointer_move` is not wired in the native backend.
+- Hover feedback is wired through `ui.Style.hover_bg` (from core `Style.hover_bg`), but could
+  not be visually verified because the native window cannot be built here. Pointer-move routing
+  back into `Runtime.pointer_move` is not wired in the native backend.

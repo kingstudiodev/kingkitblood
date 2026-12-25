@@ -27,12 +27,35 @@ priv fn to_ui_color(c: kingkitblood.Color) -> ui.Color {
     ui.Color.srgb(channel(c.r), channel(c.g), channel(c.b), alpha(c.a))
 }
 
-priv fn place_box(key: str, x: f32, y: f32) -> ui.Box {
+priv fn hover_color(hover: Option<kingkitblood.Color>) -> Option<ui.Color> {
+    match hover {
+        .Some(c) => Option.Some(to_ui_color(c)),
+        .None => Option.None,
+    }
+}
+
+priv fn place_box(x: f32, y: f32) -> ui.Box {
     ui.Box {
         w: .Fill,
         h: .Fill,
         pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 },
     }
+}
+
+/// Index of the interactive node whose bounds equal `bounds`, if any.
+priv fn interactive_at(t: kingkitblood.Tree<Msg>, bounds: kingkitblood.Rect) -> Option<u64> {
+    let n = t.nodes.len()
+    for i in 0..n {
+        if t.nodes[i].bounds == bounds {
+            match t.nodes[i].kind {
+                .Button { .. } => return Option.Some(i),
+                .Toggle { .. } => return Option.Some(i),
+                .Tabs { .. } => return Option.Some(i),
+                _ => (),
+            }
+        }
+    }
+    Option.None
 }
 
 priv fn render_rect(
@@ -43,6 +66,8 @@ priv fn render_rect(
     radius: f32,
     border: kingkitblood.Color,
     border_w: f32,
+    hover: Option<kingkitblood.Color>,
+    click: Option<Msg>,
 ) {
     if bounds.w <= 0.0 || bounds.h <= 0.0 {
         return
@@ -55,9 +80,14 @@ priv fn render_rect(
         radius,
         border_w: if has_border { border_w } else { 0.0 },
         border: border_color,
+        hover_bg: hover_color(hover),
     })
-    v.stack("cell_${key}", place_box(key, bounds.x, bounds.y)) { mut v =>
+    v.stack("cell_${key}", place_box(bounds.x, bounds.y)) { mut v =>
         v.rect("r", ui.Box { style: st, w: .Fixed(bounds.w), h: .Fixed(bounds.h) })
+        match click {
+            .Some(msg) => v.on_click(msg),
+            .None => (),
+        }
     }
 }
 
@@ -76,7 +106,7 @@ priv fn render_text(
         color: Option.Some(to_ui_color(color)),
         font: ui.Font.sized(size, ui.FACE_REGULAR),
     })
-    v.stack("cell_${key}", place_box(key, at.x, at.y)) { mut v =>
+    v.stack("cell_${key}", place_box(at.x, at.y)) { mut v =>
         v.text("t", text.clone(), st)
     }
 }
@@ -94,10 +124,22 @@ priv fn render_line(
     }
     let dx = b.x - a.x
     let dy = b.y - a.y
-    let x: f32 = if dx < 0.0 { b.x } else { a.x }
-    let y: f32 = if dy < 0.0 { b.y } else { a.y }
     let horizontal = dy.abs() < 0.0001
     let vertical = dx.abs() < 0.0001
+    let x: f32 = if horizontal {
+        if dx < 0.0 { b.x } else { a.x }
+    } else if vertical {
+        (a.x + b.x) * 0.5 - width * 0.5
+    } else {
+        (if dx < 0.0 { b.x } else { a.x }) - width * 0.5
+    }
+    let y: f32 = if horizontal {
+        (a.y + b.y) * 0.5 - width * 0.5
+    } else if vertical {
+        if dy < 0.0 { b.y } else { a.y }
+    } else {
+        (if dy < 0.0 { b.y } else { a.y }) - width * 0.5
+    }
     let w: f32 = if horizontal {
         dx.abs()
     } else if vertical {
@@ -116,18 +158,171 @@ priv fn render_line(
         bg: Option.Some(to_ui_color(color)),
         radius: width / 2.0,
     })
-    v.stack("cell_${key}", place_box(key, x, y)) { mut v =>
+    v.stack("cell_${key}", place_box(x, y)) { mut v =>
         v.rect("l", ui.Box { style: st, w: .Fixed(w), h: .Fixed(h) })
     }
 }
 
-priv fn render_ops(mut v: ui.View<Msg>, ops: Vec<kingkitblood.Op>) {
+priv fn render_tab_slot(
+    mut v: ui.View<Msg>,
+    key: str,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    radius: f32,
+    hover: Option<kingkitblood.Color>,
+    msg: Msg,
+) {
+    if w <= 0.0 || h <= 0.0 {
+        return
+    }
+    let st = v.style(ui.Style {
+        radius,
+        hover_bg: hover_color(hover),
+    })
+    v.stack("slot_${key}", place_box(x, y)) { mut v =>
+        v.rect("area", ui.Box { style: st, w: .Fixed(w), h: .Fixed(h) })
+        v.on_click(msg)
+    }
+}
+
+/// Emits one clickable region per tab slot with an action (matching core hit-test slot math).
+priv fn render_tab_slots(
+    mut v: ui.View<Msg>,
+    key: str,
+    t: kingkitblood.Tree<Msg>,
+    idx: u64,
+    bounds: kingkitblood.Rect,
+    style: kingkitblood.Style,
+) {
+    match t.nodes[idx].kind {
+        .Tabs { labels, actions, .. } => {
+            let count = labels.len()
+            if count > 0 && actions.len() > 0 {
+                let inner = bounds.inset(style.pad)
+                let slot_w = inner.w / count.to_f32()
+                if slot_w > 0.0 && inner.h > 0.0 {
+                    let slots = if count < actions.len() { count } else { actions.len() }
+                    for j in 0..slots {
+                        let msg: Msg = actions[j]
+                        let x = inner.x + slot_w * j.to_f32()
+                        render_tab_slot(
+                            mut v,
+                            "${key}_${j}",
+                            x,
+                            inner.y,
+                            slot_w,
+                            inner.h,
+                            style.radius,
+                            style.hover_bg,
+                            msg,
+                        )
+                    }
+                }
+            }
+        },
+        _ => (),
+    }
+}
+
+priv fn render_ops(mut v: ui.View<Msg>, ops: Vec<kingkitblood.Op>, t: kingkitblood.Tree<Msg>) {
     let i: u64 = 0
     for op in ops {
         let key = "op${i}"
         match op {
             .Rect { bounds, color, radius, border, border_w } => {
-                render_rect(mut v, key, bounds, color, radius, border, border_w)
+                match interactive_at(t, bounds) {
+                    .Some(idx) => {
+                        let style = t.nodes[idx].style
+                        match t.nodes[idx].kind {
+                            .Button { action, .. } => match action {
+                                .Some(msg) => render_rect(
+                                    mut v,
+                                    key,
+                                    bounds,
+                                    color,
+                                    radius,
+                                    border,
+                                    border_w,
+                                    style.hover_bg,
+                                    Option.Some(msg),
+                                ),
+                                .None => render_rect(
+                                    mut v,
+                                    key,
+                                    bounds,
+                                    color,
+                                    radius,
+                                    border,
+                                    border_w,
+                                    Option.None,
+                                    Option.None,
+                                ),
+                            },
+                            .Toggle { action, .. } => match action {
+                                .Some(msg) => render_rect(
+                                    mut v,
+                                    key,
+                                    bounds,
+                                    color,
+                                    radius,
+                                    border,
+                                    border_w,
+                                    style.hover_bg,
+                                    Option.Some(msg),
+                                ),
+                                .None => render_rect(
+                                    mut v,
+                                    key,
+                                    bounds,
+                                    color,
+                                    radius,
+                                    border,
+                                    border_w,
+                                    Option.None,
+                                    Option.None,
+                                ),
+                            },
+                            .Tabs { .. } => {
+                                render_rect(
+                                    mut v,
+                                    key,
+                                    bounds,
+                                    color,
+                                    radius,
+                                    border,
+                                    border_w,
+                                    Option.None,
+                                    Option.None,
+                                )
+                                render_tab_slots(mut v, key, t, idx, bounds, style)
+                            },
+                            _ => render_rect(
+                                mut v,
+                                key,
+                                bounds,
+                                color,
+                                radius,
+                                border,
+                                border_w,
+                                Option.None,
+                                Option.None,
+                            ),
+                        }
+                    },
+                    .None => render_rect(
+                        mut v,
+                        key,
+                        bounds,
+                        color,
+                        radius,
+                        border,
+                        border_w,
+                        Option.None,
+                        Option.None,
+                    ),
+                }
             },
             .Text { at, text, size, color } => {
                 render_text(mut v, key, at, text, size, color)
@@ -140,76 +335,17 @@ priv fn render_ops(mut v: ui.View<Msg>, ops: Vec<kingkitblood.Op>) {
     }
 }
 
-priv fn hit_region(
-    mut v: ui.View<Msg>,
-    key: str,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    msg: Msg,
-) {
-    if w <= 0.0 || h <= 0.0 {
-        return
-    }
-    v.stack("hitcell_${key}", place_box(key, x, y)) { mut v =>
-        v.rect("area", ui.Box { w: .Fixed(w), h: .Fixed(h) })
-        v.on_click(msg)
-    }
-}
-
-priv fn render_hits(mut v: ui.View<Msg>, t: kingkitblood.Tree<Msg>) {
-    let n = t.nodes.len()
-    for i in 0..n {
-        let key: str = t.nodes[i].key.clone()
-        let bounds = t.nodes[i].bounds
-        match t.nodes[i].kind {
-            .Button { action, .. } => match action {
-                .Some(msg) => hit_region(mut v, key, bounds.x, bounds.y, bounds.w, bounds.h, msg),
-                .None => (),
-            },
-            .Toggle { action, .. } => match action {
-                .Some(msg) => hit_region(mut v, key, bounds.x, bounds.y, bounds.w, bounds.h, msg),
-                .None => (),
-            },
-            .Tabs { labels, actions, .. } => {
-                let count = labels.len()
-                if count > 0 && actions.len() >= count {
-                    let inner = bounds.inset(t.nodes[i].style.pad)
-                    let slot_w = inner.w / count.to_f32()
-                    if slot_w > 0.0 && inner.h > 0.0 {
-                        for j in 0..count {
-                            let msg: Msg = actions[j]
-                            let x = inner.x + slot_w * j.to_f32()
-                            hit_region(
-                                mut v,
-                                "${key}_${j}",
-                                x,
-                                inner.y,
-                                slot_w,
-                                inner.h,
-                                msg,
-                            )
-                        }
-                    }
-                }
-            },
-            _ => (),
-        }
-    }
-}
-
 /// Builds the gallery tree and runtime for the current viewport, renders its
-/// display list with absolute placement, and attaches click regions for the
-/// interactive nodes.
+/// display list with absolute placement, and attaches click/hover regions to
+/// interactive nodes (buttons/toggles on their painted rects, tabs per slot).
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let width = v.width()
     let height = v.height()
     let tree = build_tree(s)
     let rt = kingkitblood.Runtime.new(tree, width, height)
+    let ops = rt.display.ops
     v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        render_ops(mut v, rt.display.ops)
-        render_hits(mut v, rt.tree)
+        render_ops(mut v, ops, rt.tree)
     }
 }
 

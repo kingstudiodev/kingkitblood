@@ -13,6 +13,13 @@ test "text metrics scale character count and line height" {
     assert text_height(10.0) == 14.0
 }
 
+test "layout ignores an empty tree" {
+    let nodes: Vec<Node<LayoutMsg>> = Vec.new<Node<LayoutMsg>>()
+    let empty: Tree<LayoutMsg> = Tree { nodes }
+    layout(mut empty, 100.0, 100.0)
+    assert empty.nodes.len() == 0
+}
+
 test "layout sets root bounds to the clamped viewport" {
     let t: Tree<LayoutMsg> = Tree.new("root", Kind.Panel, Style.default())
     layout(mut t, 400.0, 300.0)
