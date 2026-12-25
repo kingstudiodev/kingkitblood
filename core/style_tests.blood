@@ -1,0 +1,126 @@
+/// Unit tests for `core/geom.blood` and `core/style.blood`.
+namespace kingkitblood
+
+priv fn color_finite(c: Color) -> bool {
+    c.r.is_finite() && c.g.is_finite() && c.b.is_finite() && c.a.is_finite()
+}
+
+priv fn theme_finite(t: Theme) -> bool {
+    color_finite(t.bg)
+        && color_finite(t.surface)
+        && color_finite(t.border)
+        && color_finite(t.text)
+        && color_finite(t.muted)
+        && color_finite(t.accent)
+        && color_finite(t.accent_text)
+}
+
+test "Point.new and Size.new store their components" {
+    let p = Point.new(1.5, 2.5)
+    assert p == Point { x: 1.5, y: 2.5 }
+    let s = Size.new(3.0, 4.0)
+    assert s == Size { w: 3.0, h: 4.0 }
+}
+
+test "Insets constructors fill the four sides" {
+    assert Insets.none() == Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }
+    assert Insets.all(4.0) == Insets { left: 4.0, top: 4.0, right: 4.0, bottom: 4.0 }
+    assert Insets.xy(8.0, 2.0) == Insets { left: 8.0, top: 2.0, right: 8.0, bottom: 2.0 }
+}
+
+test "Rect.contains includes the top-left corner" {
+    let r = Rect.new(10.0, 20.0, 100.0, 50.0)
+    assert r.contains(10.0, 20.0)
+    assert r.contains(109.5, 69.5)
+}
+
+test "Rect.contains excludes the right and bottom edges" {
+    let r = Rect.new(10.0, 20.0, 100.0, 50.0)
+    assert !r.contains(110.0, 20.0)
+    assert !r.contains(10.0, 70.0)
+    assert !r.contains(110.0, 70.0)
+    assert !r.contains(9.5, 20.0)
+    assert !r.contains(10.0, 19.5)
+}
+
+test "Rect.contains rejects non-positive sizes" {
+    let zero = Rect.new(10.0, 10.0, 0.0, 0.0)
+    assert !zero.contains(10.0, 10.0)
+    let flat = Rect.new(10.0, 10.0, 10.0, 0.0)
+    assert !flat.contains(15.0, 10.0)
+    let negative = Rect.new(10.0, 10.0, -10.0, 10.0)
+    assert !negative.contains(10.0, 15.0)
+}
+
+test "Rect.inset subtracts each side and advances the origin" {
+    let r = Rect.new(10.0, 10.0, 100.0, 50.0)
+    let ins = Insets { left: 10.0, top: 5.0, right: 20.0, bottom: 5.0 }
+    assert r.inset(ins) == Rect { x: 20.0, y: 15.0, w: 70.0, h: 40.0 }
+}
+
+test "Rect.inset clamps width and height at zero when insets overflow" {
+    let r = Rect.new(10.0, 10.0, 100.0, 50.0)
+    assert r.inset(Insets.all(80.0)) == Rect { x: 90.0, y: 90.0, w: 0.0, h: 0.0 }
+    assert r.inset(Insets { left: 100.0, right: 0.0, top: 0.0, bottom: 60.0 }).w == 0.0
+}
+
+test "Color.srgb divides channels by 255" {
+    let c = Color.srgb(255, 0, 128, 0.5)
+    assert c.r == 1.0
+    assert c.g == 0.0
+    assert (c.b - 0.5019608).abs() < 0.000001
+    assert c.a == 0.5
+}
+
+test "Theme.dark and Theme.light use different backgrounds" {
+    let dark = Theme.dark()
+    let light = Theme.light()
+    assert dark.bg != light.bg
+    assert dark.text != light.text
+    assert dark.accent != light.accent
+}
+
+test "Theme colors have finite channels" {
+    assert theme_finite(Theme.dark())
+    assert theme_finite(Theme.light())
+}
+
+test "Theme.dark pins the dark palette" {
+    let t = Theme.dark()
+    assert t.bg == Color.srgb(0x11, 0x16, 0x1d, 1.0)
+    assert t.surface == Color.srgb(0x1a, 0x22, 0x30, 1.0)
+    assert t.border == Color.srgb(0x2c, 0x38, 0x49, 1.0)
+    assert t.text == Color.srgb(0xe8, 0xed, 0xf4, 1.0)
+    assert t.muted == Color.srgb(0x93, 0xa1, 0xb5, 1.0)
+    assert t.accent == Color.srgb(0x4f, 0x8c, 0xff, 1.0)
+    assert t.accent_text == Color.srgb(0xff, 0xff, 0xff, 1.0)
+}
+
+test "Theme.light pins the light palette" {
+    let t = Theme.light()
+    assert t.bg == Color.srgb(0xf4, 0xf6, 0xfa, 1.0)
+    assert t.surface == Color.srgb(0xff, 0xff, 0xff, 1.0)
+    assert t.border == Color.srgb(0xd5, 0xdc, 0xe7, 1.0)
+    assert t.text == Color.srgb(0x11, 0x16, 0x1d, 1.0)
+    assert t.muted == Color.srgb(0x5a, 0x66, 0x78, 1.0)
+    assert t.accent == Color.srgb(0x25, 0x63, 0xeb, 1.0)
+    assert t.accent_text == Color.srgb(0xff, 0xff, 0xff, 1.0)
+}
+
+test "Theme.of selects the matching palette" {
+    assert Theme.of(.Dark) == Theme.dark()
+    assert Theme.of(.Light) == Theme.light()
+}
+
+test "Style.default uses zero metrics and no colors" {
+    let s = Style.default()
+    assert s.bg.is_none()
+    assert s.fg.is_none()
+    assert s.border.is_none()
+    assert s.border_w == 0.0
+    assert s.pad == Insets.none()
+    assert s.gap == 0.0
+    assert s.radius == 0.0
+    assert s.font_size == 16.0
+    assert s.hover_bg.is_none()
+}

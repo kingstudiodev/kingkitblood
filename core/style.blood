@@ -1,0 +1,98 @@
+/// Colors, themes and widget styles shared by layout, display and the gallery.
+namespace kingkitblood
+
+/// Straight-alpha sRGB color with channels in `0..=1`.
+@derive(Copy, Eq, Show)
+pub struct Color {
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+    pub a: f32,
+}
+
+/// Builds a color from 8-bit sRGB channels divided by 255 and an alpha value.
+pub fn Color.srgb(r: u8, g: u8, b: u8, a: f32) -> Color {
+    Color { r: r.to_f32() / 255.0, g: g.to_f32() / 255.0, b: b.to_f32() / 255.0, a }
+}
+
+/// Selects one of the built-in palettes.
+@derive(Copy, Eq, Show)
+pub enum ThemeKind {
+    Dark,
+    Light,
+}
+
+/// The semantic colors of a palette.
+@derive(Copy, Eq, Show)
+pub struct Theme {
+    pub bg: Color,
+    pub surface: Color,
+    pub border: Color,
+    pub text: Color,
+    pub muted: Color,
+    pub accent: Color,
+    pub accent_text: Color,
+}
+
+/// The dark palette.
+pub fn Theme.dark() -> Theme {
+    Theme {
+        bg: Color.srgb(0x11, 0x16, 0x1d, 1.0),
+        surface: Color.srgb(0x1a, 0x22, 0x30, 1.0),
+        border: Color.srgb(0x2c, 0x38, 0x49, 1.0),
+        text: Color.srgb(0xe8, 0xed, 0xf4, 1.0),
+        muted: Color.srgb(0x93, 0xa1, 0xb5, 1.0),
+        accent: Color.srgb(0x4f, 0x8c, 0xff, 1.0),
+        accent_text: Color.srgb(0xff, 0xff, 0xff, 1.0),
+    }
+}
+
+/// The light palette.
+pub fn Theme.light() -> Theme {
+    Theme {
+        bg: Color.srgb(0xf4, 0xf6, 0xfa, 1.0),
+        surface: Color.srgb(0xff, 0xff, 0xff, 1.0),
+        border: Color.srgb(0xd5, 0xdc, 0xe7, 1.0),
+        text: Color.srgb(0x11, 0x16, 0x1d, 1.0),
+        muted: Color.srgb(0x5a, 0x66, 0x78, 1.0),
+        accent: Color.srgb(0x25, 0x63, 0xeb, 1.0),
+        accent_text: Color.srgb(0xff, 0xff, 0xff, 1.0),
+    }
+}
+
+/// The palette for `kind`.
+pub fn Theme.of(kind: ThemeKind) -> Theme {
+    match kind {
+        .Dark => Theme.dark(),
+        .Light => Theme.light(),
+    }
+}
+
+/// Optional per-node styling. Unset colors inherit from the parent or theme.
+@derive(Copy, Eq, Show)
+pub struct Style {
+    pub bg: Option<Color>,
+    pub fg: Option<Color>,
+    pub border: Option<Color>,
+    pub border_w: f32,
+    pub pad: Insets,
+    pub gap: f32,
+    pub radius: f32,
+    pub font_size: f32,
+    pub hover_bg: Option<Color>,
+}
+
+/// No colors, zero metrics, and the base 16 px font size.
+pub fn Style.default() -> Style {
+    Style {
+        bg: .None,
+        fg: .None,
+        border: .None,
+        border_w: 0.0,
+        pad: Insets.none(),
+        gap: 0.0,
+        radius: 0.0,
+        font_size: 16.0,
+        hover_bg: .None,
+    }
+}

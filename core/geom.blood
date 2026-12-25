@@ -1,0 +1,71 @@
+/// Geometry primitives shared by layout, display and hit-testing.
+namespace kingkitblood
+
+/// A 2D position.
+@derive(Copy, Eq, Show)
+pub struct Point {
+    pub x: f32,
+    pub y: f32,
+}
+
+/// A 2D extent.
+@derive(Copy, Eq, Show)
+pub struct Size {
+    pub w: f32,
+    pub h: f32,
+}
+
+/// An axis-aligned rectangle. `Rect.contains` treats it as half-open `[x, x+w) × [y, y+h)`.
+@derive(Copy, Eq, Show)
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// Per-side spacing. `left`/`right` run horizontally, `top`/`bottom` vertically.
+@derive(Copy, Eq, Show)
+pub struct Insets {
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+}
+
+/// Zero spacing on every side.
+pub fn Insets.none() -> Insets { Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 } }
+
+/// The same spacing `v` on every side.
+pub fn Insets.all(v: f32) -> Insets { Insets { left: v, top: v, right: v, bottom: v } }
+
+/// Horizontal spacing `x` on left and right, vertical spacing `y` on top and bottom.
+pub fn Insets.xy(x: f32, y: f32) -> Insets { Insets { left: x, top: y, right: x, bottom: y } }
+
+/// Constructs a point.
+pub fn Point.new(x: f32, y: f32) -> Point { Point { x, y } }
+
+/// Constructs a size.
+pub fn Size.new(w: f32, h: f32) -> Size { Size { w, h } }
+
+/// Constructs a rectangle from its top-left corner and extent.
+pub fn Rect.new(x: f32, y: f32, w: f32, h: f32) -> Rect { Rect { x, y, w, h } }
+
+/// Whether `(x, y)` lies in the half-open rectangle `[r.x, r.x + r.w) × [r.y, r.y + r.h)`.
+/// Always false when `r.w <= 0.0` or `r.h <= 0.0`.
+pub fn Rect.contains(r: Rect, x: f32, y: f32) -> bool {
+    if r.w <= 0.0 || r.h <= 0.0 { return false }
+    x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
+}
+
+/// Shrinks `r` by `ins` on each side, clamping width and height at 0.
+pub fn Rect.inset(r: Rect, ins: Insets) -> Rect {
+    let w = r.w - ins.left - ins.right
+    let h = r.h - ins.top - ins.bottom
+    Rect {
+        x: r.x + ins.left,
+        y: r.y + ins.top,
+        w: if w < 0.0 { 0.0 } else { w },
+        h: if h < 0.0 { 0.0 } else { h },
+    }
+}
