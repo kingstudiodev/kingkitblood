@@ -1,0 +1,50 @@
+/// Runtime state combining a laid-out tree, its display list and hover state.
+namespace kingkitblood
+
+/// Holds the current tree, display list and hovered node key.
+pub struct Runtime<M> {
+    pub tree: Tree<M>,
+    pub display: DisplayList,
+    pub hovered: Option<str>,
+}
+
+/// Lays out `tree` in `width` x `height` and builds its display list.
+pub fn Runtime.new<M>(move tree: Tree<M>, width: f32, height: f32) -> Runtime<M> {
+    layout(mut tree, width, height)
+    let display: DisplayList = build(tree)
+    let hovered: Option<str> = Option.None
+    Runtime<M> {
+        tree: move tree,
+        display: move display,
+        hovered: move hovered,
+    }
+}
+
+/// Replaces the tree, re-runs layout and builds a fresh display list, clearing hover.
+pub fn Runtime.set_tree<M>(mut r: Runtime<M>, move tree: Tree<M>, width: f32, height: f32) {
+    layout(mut tree, width, height)
+    let display: DisplayList = build(tree)
+    r.tree = move tree
+    r.display = move display
+    r.hovered = Option.None
+}
+
+/// Updates `hovered` to the interactive node key under the pointer and returns a clone of it.
+pub fn Runtime.pointer_move<M>(mut r: Runtime<M>, x: f32, y: f32) -> Option<str> {
+    match hit_test(r.tree, x, y) {
+        .Some(hit) => {
+            let key: str = r.tree.nodes[hit.node].key.clone()
+            r.hovered = Option.Some(key.clone())
+            Option.Some(key)
+        },
+        .None => {
+            r.hovered = Option.None
+            Option.None
+        },
+    }
+}
+
+/// Dispatches a click at `(x, y)` using the current tree.
+pub fn Runtime.click<M: Copy>(r: Runtime<M>, x: f32, y: f32) -> Option<M> {
+    click(r.tree, x, y)
+}

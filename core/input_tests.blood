@@ -1,0 +1,403 @@
+/// Unit tests for `core/input.blood` and `core/runtime.blood`.
+namespace kingkitblood
+
+@derive(Copy, Eq, Show)
+priv enum InputMsg {
+    Go,
+    Other,
+    Tab(u64),
+    Toggle,
+}
+
+priv fn input_button_tree(action: Option<InputMsg>, bounds: Rect) -> Tree<InputMsg> {
+    let t: Tree<InputMsg> = Tree.new("root", Kind.Panel, Style.default())
+    let btn: u64 = Tree.add(
+        mut t,
+        0,
+        "btn",
+        Kind.Button { text: "Go", action },
+        Style.default(),
+        .Fixed(bounds.w),
+        .Fixed(bounds.h),
+    )
+    t.nodes[0].bounds = Rect.new(0.0, 0.0, 200.0, 100.0)
+    t.nodes[btn].bounds = bounds
+    t
+}
+
+priv fn input_tabs_tree(labels: Vec<str>, actions: Vec<InputMsg>) -> Tree<InputMsg> {
+    let tabs_style = Style {
+        pad: Insets.xy(10.0, 2.0),
+        font_size: 10.0,
+        gap: 0.0,
+        ..Style.default()
+    }
+    let t: Tree<InputMsg> = Tree.new("root", Kind.Panel, Style.default())
+    let tabs: u64 = Tree.add(
+        mut t,
+        0,
+        "tabs",
+        Kind.Tabs { labels: labels.clone(), selected: 0u64, actions: actions.clone() },
+        tabs_style,
+        .Fixed(100.0),
+        .Fixed(20.0),
+    )
+    t.nodes[0].bounds = Rect.new(0.0, 0.0, 200.0, 100.0)
+    t.nodes[tabs].bounds = Rect.new(0.0, 0.0, 100.0, 20.0)
+    t
+}
+
+priv fn input_runtime_tree(action: Option<InputMsg>) -> Tree<InputMsg> {
+    let btn_style = Style {
+        bg: .Some(Theme.dark().surface),
+        fg: .Some(Theme.dark().text),
+        border: .Some(Theme.dark().border),
+        border_w: 1.0,
+        pad: Insets.xy(4.0, 3.0),
+        font_size: 10.0,
+        ..Style.default()
+    }
+    let root_style = Style { pad: Insets.all(10.0), ..Style.default() }
+    let t: Tree<InputMsg> = Tree.new("root", Kind.Panel, root_style)
+    Tree.add(
+        mut t,
+        0,
+        "go",
+        Kind.Button { text: "Go", action },
+        btn_style,
+        .Fixed(80.0),
+        .Fixed(30.0),
+    )
+    t
+}
+
+test "button hit-test uses half-open bounds and click returns action" {
+    let t = input_button_tree(Option.Some(InputMsg.Go), Rect.new(10.0, 10.0, 80.0, 30.0))
+    assert click(t, 10.0, 10.0) == Option.Some(InputMsg.Go)
+    assert click(t, 89.0, 39.0) == Option.Some(InputMsg.Go)
+    assert click(t, 90.0, 40.0).is_none()
+    assert click(t, 9.0, 10.0).is_none()
+    assert click(t, -1.0, 10.0).is_none()
+    assert click(t, 10.0, -1.0).is_none()
+    assert click(t, 89.0, 40.0).is_none()
+    assert click(t, 90.0, 39.0).is_none()
+
+    match hit_test(t, 10.0, 10.0) {
+        .Some(hit) => {
+            assert hit.node == 1
+            assert hit.tab == Option.None
+        },
+        .None => assert false,
+    }
+    assert hit_test(t, 90.0, 40.0).is_none()
+}
+
+test "later sibling wins overlapping buttons" {
+    let t: Tree<InputMsg> = Tree.new("root", Kind.Panel, Style.default())
+    let first: u64 = Tree.add(
+        mut t,
+        0,
+        "first",
+        Kind.Button { text: "A", action: Option.Some(InputMsg.Go) },
+        Style.default(),
+        .Fixed(80.0),
+        .Fixed(30.0),
+    )
+    let second: u64 = Tree.add(
+        mut t,
+        0,
+        "second",
+        Kind.Button { text: "B", action: Option.Some(InputMsg.Other) },
+        Style.default(),
+        .Fixed(80.0),
+        .Fixed(30.0),
+    )
+    t.nodes[0].bounds = Rect.new(0.0, 0.0, 200.0, 100.0)
+    t.nodes[first].bounds = Rect.new(10.0, 10.0, 80.0, 30.0)
+    t.nodes[second].bounds = Rect.new(10.0, 10.0, 80.0, 30.0)
+
+    assert click(t, 20.0, 20.0) == Option.Some(InputMsg.Other)
+    match hit_test(t, 20.0, 20.0) {
+        .Some(hit) => {
+            assert hit.node == second
+            assert hit.tab == Option.None
+        },
+        .None => assert false,
+    }
+}
+
+test "non-interactive nodes never hit" {
+    let t: Tree<InputMsg> = Tree.new("root", Kind.Col, Style.default())
+    let btn: u64 = Tree.add(
+        mut t,
+        0,
+        "btn",
+        Kind.Button { text: "Go", action: Option.None },
+        Style.default(),
+        .Fixed(80.0),
+        .Fixed(30.0),
+    )
+    let toggle: u64 = Tree.add(
+        mut t,
+        0,
+        "toggle",
+        Kind.Toggle { text: "On", checked: true, action: Option.None },
+        Style.default(),
+        .Fixed(80.0),
+        .Fixed(24.0),
+    )
+    let progress: u64 = Tree.add(
+        mut t,
+        0,
+        "progress",
+        Kind.Progress { value: 0.5 },
+        Style.default(),
+        .Fixed(80.0),
+        .Fixed(10.0),
+    )
+    let label: u64 = Tree.add(
+        mut t,
+        0,
+        "label",
+        Kind.Label { text: "Hi" },
+        Style.default(),
+        .Fixed(80.0),
+        .Fixed(20.0),
+    )
+    let spacer: u64 = Tree.add(
+        mut t,
+        0,
+        "spacer",
+        Kind.Spacer,
+        Style.default(),
+        .Fixed(80.0),
+        .Fixed(10.0),
+    )
+    t.nodes[0].bounds = Rect.new(0.0, 0.0, 200.0, 150.0)
+    t.nodes[btn].bounds = Rect.new(10.0, 10.0, 80.0, 30.0)
+    t.nodes[toggle].bounds = Rect.new(10.0, 42.0, 80.0, 24.0)
+    t.nodes[progress].bounds = Rect.new(10.0, 70.0, 80.0, 10.0)
+    t.nodes[label].bounds = Rect.new(10.0, 84.0, 80.0, 20.0)
+    t.nodes[spacer].bounds = Rect.new(10.0, 108.0, 80.0, 10.0)
+
+    assert hit_test(t, 20.0, 20.0).is_none()
+    assert click(t, 20.0, 20.0).is_none()
+    assert hit_test(t, 20.0, 50.0).is_none()
+    assert click(t, 20.0, 50.0).is_none()
+    assert hit_test(t, 20.0, 74.0).is_none()
+    assert click(t, 20.0, 74.0).is_none()
+    assert hit_test(t, 20.0, 90.0).is_none()
+    assert click(t, 20.0, 90.0).is_none()
+    assert hit_test(t, 20.0, 112.0).is_none()
+    assert click(t, 20.0, 112.0).is_none()
+}
+
+test "zero and negative size buttons never hit" {
+    let zero = input_button_tree(Option.Some(InputMsg.Go), Rect.new(10.0, 10.0, 0.0, 30.0))
+    assert hit_test(zero, 10.0, 20.0).is_none()
+    assert click(zero, 10.0, 20.0).is_none()
+
+    let zero_h = input_button_tree(Option.Some(InputMsg.Go), Rect.new(10.0, 10.0, 80.0, 0.0))
+    assert hit_test(zero_h, 20.0, 10.0).is_none()
+    assert click(zero_h, 20.0, 10.0).is_none()
+
+    let neg = input_button_tree(Option.Some(InputMsg.Go), Rect.new(10.0, 10.0, -5.0, 30.0))
+    assert hit_test(neg, 11.0, 20.0).is_none()
+    assert click(neg, 11.0, 20.0).is_none()
+}
+
+test "points outside the viewport root are not hit" {
+    let t: Tree<InputMsg> = Tree.new("root", Kind.Panel, Style.default())
+    let btn: u64 = Tree.add(
+        mut t,
+        0,
+        "btn",
+        Kind.Button { text: "Go", action: Option.Some(InputMsg.Go) },
+        Style.default(),
+        .Fixed(180.0),
+        .Fixed(30.0),
+    )
+    t.nodes[0].bounds = Rect.new(0.0, 0.0, 100.0, 100.0)
+    t.nodes[btn].bounds = Rect.new(10.0, 10.0, 180.0, 30.0)
+
+    assert hit_test(t, 150.0, 20.0).is_none()
+    assert click(t, 150.0, 20.0).is_none()
+    assert hit_test(t, -5.0, 20.0).is_none()
+    assert click(t, 50.0, 20.0) == Option.Some(InputMsg.Go)
+}
+
+test "tabs map horizontal slots and ignore padding" {
+    let t = input_tabs_tree(["One", "Two"], [InputMsg.Tab(0), InputMsg.Tab(1)])
+    assert click(t, 10.0, 10.0) == Option.Some(InputMsg.Tab(0))
+    assert click(t, 49.5, 10.0) == Option.Some(InputMsg.Tab(0))
+    assert click(t, 50.0, 10.0) == Option.Some(InputMsg.Tab(1))
+    assert click(t, 89.5, 10.0) == Option.Some(InputMsg.Tab(1))
+    assert click(t, 9.9, 10.0).is_none()
+    assert click(t, 5.0, 10.0).is_none()
+    assert click(t, 95.0, 10.0).is_none()
+    assert click(t, 20.0, 1.0).is_none()
+
+    match hit_test(t, 60.0, 10.0) {
+        .Some(hit) => {
+            assert hit.node == 1
+            assert hit.tab == Option.Some(1u64)
+        },
+        .None => assert false,
+    }
+    match hit_test(t, 20.0, 10.0) {
+        .Some(hit) => {
+            assert hit.node == 1
+            assert hit.tab == Option.Some(0u64)
+        },
+        .None => assert false,
+    }
+}
+
+test "tabs return none for empty labels, empty actions or out-of-range action" {
+    let no_labels: Vec<str> = []
+    let no_actions: Vec<InputMsg> = []
+    let empty = input_tabs_tree(no_labels, no_actions)
+    assert hit_test(empty, 50.0, 10.0).is_none()
+    assert click(empty, 50.0, 10.0).is_none()
+
+    let actions_empty: Vec<InputMsg> = []
+    let labels_only = input_tabs_tree(["One", "Two"], actions_empty)
+    assert hit_test(labels_only, 20.0, 10.0).is_none()
+    assert click(labels_only, 20.0, 10.0).is_none()
+
+    let labels_empty: Vec<str> = []
+    let actions_only = input_tabs_tree(labels_empty, [InputMsg.Tab(0)])
+    assert hit_test(actions_only, 20.0, 10.0).is_none()
+    assert click(actions_only, 20.0, 10.0).is_none()
+
+    let short_actions: Vec<InputMsg> = [InputMsg.Tab(0)]
+    let short = input_tabs_tree(["One", "Two"], short_actions)
+    assert click(short, 20.0, 10.0) == Option.Some(InputMsg.Tab(0))
+    assert click(short, 60.0, 10.0).is_none()
+    match hit_test(short, 60.0, 10.0) {
+        .Some(hit) => assert hit.tab == Option.Some(1u64),
+        .None => assert false,
+    }
+}
+
+test "toggle with action hits and click returns its action" {
+    let t: Tree<InputMsg> = Tree.new("root", Kind.Panel, Style.default())
+    let toggle: u64 = Tree.add(
+        mut t,
+        0,
+        "toggle",
+        Kind.Toggle { text: "On", checked: true, action: Option.Some(InputMsg.Toggle) },
+        Style.default(),
+        .Fixed(60.0),
+        .Fixed(24.0),
+    )
+    t.nodes[0].bounds = Rect.new(0.0, 0.0, 200.0, 100.0)
+    t.nodes[toggle].bounds = Rect.new(20.0, 20.0, 60.0, 24.0)
+
+    match hit_test(t, 30.0, 30.0) {
+        .Some(hit) => {
+            assert hit.node == toggle
+            assert hit.tab == Option.None
+        },
+        .None => assert false,
+    }
+    assert click(t, 30.0, 30.0) == Option.Some(InputMsg.Toggle)
+    assert click(t, 10.0, 30.0).is_none()
+}
+
+test "Runtime.new lays out tree and builds display" {
+    let t = input_runtime_tree(Option.Some(InputMsg.Go))
+    let r = Runtime.new(t, 200.0, 120.0)
+    assert r.tree.nodes[0].bounds == Rect.new(0.0, 0.0, 200.0, 120.0)
+    assert r.tree.nodes[1].bounds == Rect.new(10.0, 10.0, 80.0, 30.0)
+    assert r.display.ops.len() == 2
+    assert r.hovered.is_none()
+    match r.display.ops[0] {
+        .Rect { bounds, .. } => assert bounds == Rect.new(10.0, 10.0, 80.0, 30.0),
+        _ => assert false,
+    }
+    match r.display.ops[1] {
+        .Text { text, .. } => assert text == "Go",
+        _ => assert false,
+    }
+    assert r.click(20.0, 20.0) == Option.Some(InputMsg.Go)
+    assert r.click(2.0, 2.0).is_none()
+}
+
+test "Runtime.pointer_move tracks hovered key and clears it outside" {
+    let t = input_runtime_tree(Option.Some(InputMsg.Go))
+    let r = Runtime.new(t, 200.0, 120.0)
+    assert r.pointer_move(20.0, 20.0) == Option.Some("go")
+    assert r.hovered == Option.Some("go")
+    assert r.pointer_move(2.0, 2.0).is_none()
+    assert r.hovered.is_none()
+    assert r.pointer_move(30.0, 30.0) == Option.Some("go")
+    assert r.hovered == Option.Some("go")
+    assert r.pointer_move(150.0, 100.0).is_none()
+    assert r.hovered.is_none()
+}
+
+test "Runtime.pointer_move on tabs returns the tabs node key" {
+    let labels: Vec<str> = ["One", "Two"]
+    let tabs_style = Style {
+        pad: Insets.xy(10.0, 2.0),
+        font_size: 10.0,
+        ..Style.default()
+    }
+    let t: Tree<InputMsg> = Tree.new(
+        "tabs",
+        Kind.Tabs { labels, selected: 0u64, actions: [InputMsg.Tab(0), InputMsg.Tab(1)] },
+        tabs_style,
+    )
+    let r = Runtime.new(t, 100.0, 20.0)
+    assert r.pointer_move(60.0, 10.0) == Option.Some("tabs")
+    assert r.hovered == Option.Some("tabs")
+    assert r.pointer_move(5.0, 10.0).is_none()
+    assert r.hovered.is_none()
+}
+
+test "Runtime.set_tree replaces tree, bounds and display and clears hover" {
+    let first = input_runtime_tree(Option.Some(InputMsg.Go))
+    let r = Runtime.new(first, 200.0, 120.0)
+    assert r.display.ops.len() == 2
+    assert r.pointer_move(20.0, 20.0) == Option.Some("go")
+    assert r.hovered == Option.Some("go")
+
+    let root_style = Style {
+        bg: .Some(Theme.dark().bg),
+        pad: Insets.all(5.0),
+        ..Style.default()
+    }
+    let label_style = Style {
+        fg: .Some(Theme.dark().text),
+        font_size: 10.0,
+        ..Style.default()
+    }
+    let t2: Tree<InputMsg> = Tree.new("root", Kind.Panel, root_style)
+    Tree.add(
+        mut t2,
+        0,
+        "label",
+        Kind.Label { text: "Hi" },
+        label_style,
+        .Hug,
+        .Hug,
+    )
+    r.set_tree(t2, 300.0, 200.0)
+    assert r.tree.nodes.len() == 2
+    assert r.tree.nodes[0].key == "root"
+    assert r.tree.nodes[0].bounds == Rect.new(0.0, 0.0, 300.0, 200.0)
+    assert r.tree.nodes[1].bounds == Rect.new(5.0, 5.0, 12.0, 14.0)
+    assert r.hovered.is_none()
+    assert r.display.ops.len() == 2
+    match r.display.ops[0] {
+        .Rect { bounds, .. } => assert bounds == Rect.new(0.0, 0.0, 300.0, 200.0),
+        _ => assert false,
+    }
+    match r.display.ops[1] {
+        .Text { text, .. } => assert text == "Hi",
+        _ => assert false,
+    }
+    assert r.click(20.0, 20.0).is_none()
+    assert r.pointer_move(20.0, 20.0).is_none()
+}

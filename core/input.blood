@@ -1,0 +1,103 @@
+/// Hit-testing and click dispatch over a laid-out widget tree.
+namespace kingkitblood
+
+/// The interactive node targeted by a pointer position, plus the tab slot for `Tabs`.
+@derive(Copy, Eq, Show)
+pub struct Hit {
+    pub node: u64,
+    pub tab: Option<u64>,
+}
+
+priv fn hit_node<M>(t: Tree<M>, idx: u64, x: f32, y: f32) -> Option<Hit> {
+    let n = t.nodes[idx].children.len()
+    let i: u64 = n
+    while i > 0u64 {
+        i -= 1u64
+        let child = t.nodes[idx].children[i]
+        match hit_node(t, child, x, y) {
+            .Some(hit) => return Option.Some(hit),
+            .None => (),
+        }
+    }
+    let node = t.nodes[idx]
+    if !node.bounds.contains(x, y) {
+        return Option.None
+    }
+    match node.kind {
+        .Button { action, .. } => match action {
+            .Some(_) => Option.Some(Hit { node: idx, tab: Option.None }),
+            .None => Option.None,
+        },
+        .Toggle { action, .. } => match action {
+            .Some(_) => Option.Some(Hit { node: idx, tab: Option.None }),
+            .None => Option.None,
+        },
+        .Tabs { labels, actions, .. } => {
+            let count = labels.len()
+            if count == 0 || actions.len() == 0 {
+                return Option.None
+            }
+            let inner = node.bounds.inset(node.style.pad)
+            if !inner.contains(x, y) {
+                return Option.None
+            }
+            let slot_w = inner.w / count.to_f32()
+            if slot_w <= 0.0 {
+                return Option.None
+            }
+            let raw = ((x - node.bounds.x - node.style.pad.left) / slot_w).floor()
+            let max_slot = (count - 1u64).to_f32()
+            let clamped = if raw < 0.0 {
+                0.0
+            } else if raw > max_slot {
+                max_slot
+            } else {
+                raw
+            }
+            Option.Some(Hit {
+                node: idx,
+                tab: Option.Some(clamped.to_u64()),
+            })
+        },
+        _ => Option.None,
+    }
+}
+
+/// Returns the deepest interactive node under `(x, y)`, or `.None`.
+pub fn hit_test<M>(t: Tree<M>, x: f32, y: f32) -> Option<Hit> {
+    if t.nodes.len() == 0 {
+        return Option.None
+    }
+    if !t.nodes[0].bounds.contains(x, y) {
+        return Option.None
+    }
+    hit_node(t, 0, x, y)
+}
+
+/// Dispatches a click at `(x, y)` to the action of the interactive node under it.
+pub fn click<M: Copy>(t: Tree<M>, x: f32, y: f32) -> Option<M> {
+    match hit_test(t, x, y) {
+        .Some(hit) => match t.nodes[hit.node].kind {
+            .Button { action, .. } => match action {
+                .Some(msg) => Option.Some(msg.clone()),
+                .None => Option.None,
+            },
+            .Toggle { action, .. } => match action {
+                .Some(msg) => Option.Some(msg.clone()),
+                .None => Option.None,
+            },
+            .Tabs { actions, .. } => match hit.tab {
+                .Some(tab) => {
+                    if tab < actions.len() {
+                        Option.Some(actions[tab].clone())
+                    } else {
+                        Option.None
+                    }
+                },
+                .None => Option.None,
+            },
+            _ => Option.None,
+        },
+        .None => Option.None,
+    }
+}
