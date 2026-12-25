@@ -1,0 +1,226 @@
+/// Display list primitives built from a laid-out widget tree.
+namespace kingkitblood
+
+/// One drawing primitive emitted by `build`.
+@derive(Eq, Show)
+pub enum Op {
+    Rect {
+        pub bounds: Rect,
+        pub color: Color,
+        pub radius: f32,
+        pub border: Color,
+        pub border_w: f32,
+    },
+    Text {
+        pub at: Point,
+        pub text: str,
+        pub size: f32,
+        pub color: Color,
+    },
+    Line {
+        pub a: Point,
+        pub b: Point,
+        pub color: Color,
+        pub width: f32,
+    },
+}
+
+/// An ordered list of drawing primitives, back to front.
+pub struct DisplayList {
+    pub ops: Vec<Op>,
+}
+
+priv fn transparent() -> Color {
+    Color.srgb(0, 0, 0, 0.0)
+}
+
+priv fn fallback_text() -> Color {
+    Theme.dark().text
+}
+
+priv fn fallback_muted() -> Color {
+    Theme.dark().muted
+}
+
+priv fn fallback_accent() -> Color {
+    Theme.dark().accent
+}
+
+priv fn fallback_border() -> Color {
+    Theme.dark().border
+}
+
+priv fn fg_of(style: Style, fallback: Color) -> Color {
+    match style.fg {
+        .Some(c) => c,
+        .None => fallback,
+    }
+}
+
+priv fn border_of(style: Style, fallback: Color) -> Color {
+    match style.border {
+        .Some(c) => c,
+        .None => fallback,
+    }
+}
+
+/// Emits the surface Rect for container-like widgets and buttons/tabs.
+priv fn emit_surface(mut ops: Vec<Op>, bounds: Rect, style: Style) {
+    if style.bg.is_some() || style.border_w > 0.0 {
+        let color = match style.bg {
+            .Some(c) => c,
+            .None => transparent(),
+        }
+        let border = match style.border {
+            .Some(c) => c,
+            .None => transparent(),
+        }
+        let border_w = if style.border.is_some() { style.border_w } else { 0.0 }
+        ops.push(Op.Rect {
+            bounds,
+            color,
+            radius: style.radius,
+            border,
+            border_w,
+        })
+    }
+}
+
+priv fn centered_text(bounds: Rect, style: Style, text: str, fallback: Color, mut ops: Vec<Op>) {
+    if text.is_empty() {
+        return
+    }
+    let fs = style.font_size
+    let inner = bounds.inset(style.pad)
+    let tw = text_width(text, fs)
+    let th = text_height(fs)
+    let x = inner.x + (inner.w - tw) / 2.0
+    let y = inner.y + (inner.h - th) / 2.0
+    ops.push(Op.Text {
+        at: Point.new(x, y),
+        text: text.clone(),
+        size: fs,
+        color: fg_of(style, fallback),
+    })
+}
+
+priv fn emit_node<M>(t: Tree<M>, idx: u64, mut ops: Vec<Op>) {
+    let style = t.nodes[idx].style
+    let bounds = t.nodes[idx].bounds
+    match t.nodes[idx].kind {
+        .Panel | .Row | .Col => emit_surface(mut ops, bounds, style),
+        .Label { text } => {
+            if !text.is_empty() {
+                ops.push(Op.Text {
+                    at: Point.new(bounds.x + style.pad.left, bounds.y + style.pad.top),
+                    text: text.clone(),
+                    size: style.font_size,
+                    color: fg_of(style, fallback_text()),
+                })
+            }
+        },
+        .Button { text, .. } => {
+            emit_surface(mut ops, bounds, style)
+            centered_text(bounds, style, text, fallback_text(), mut ops)
+        },
+        .Toggle { text, checked, .. } => {
+            emit_surface(mut ops, bounds, style)
+            centered_text(bounds, style, text, fallback_text(), mut ops)
+            let indicator_color = if checked {
+                fg_of(style, fallback_accent())
+            } else {
+                border_of(style, fallback_border())
+            }
+            let inner = bounds.inset(style.pad)
+            ops.push(Op.Rect {
+                bounds: Rect.new(
+                    inner.x + inner.w - 12.0,
+                    inner.y + (inner.h - 12.0) / 2.0,
+                    12.0,
+                    12.0,
+                ),
+                color: indicator_color,
+                radius: 0.0,
+                border: transparent(),
+                border_w: 0.0,
+            })
+        },
+        .Progress { value } => {
+            let inner = bounds.inset(style.pad)
+            let clamped = if value.is_nan() || value <= 0.0 {
+                0.0
+            } else if value >= 1.0 {
+                1.0
+            } else {
+                value
+            }
+            ops.push(Op.Rect {
+                bounds: Rect.new(inner.x, inner.y, inner.w, 6.0),
+                color: border_of(style, fallback_muted()),
+                radius: style.radius,
+                border: transparent(),
+                border_w: 0.0,
+            })
+            ops.push(Op.Rect {
+                bounds: Rect.new(inner.x, inner.y, inner.w * clamped, 6.0),
+                color: fg_of(style, fallback_accent()),
+                radius: style.radius,
+                border: transparent(),
+                border_w: 0.0,
+            })
+        },
+        .Tabs { labels, selected, .. } => {
+            emit_surface(mut ops, bounds, style)
+            let inner = bounds.inset(style.pad)
+            let n = labels.len()
+            if n > 0 {
+                let slot_w = inner.w / n.to_f32()
+                let fs = style.font_size
+                let color = fg_of(style, fallback_text())
+                let ty = inner.y + (inner.h - text_height(fs)) / 2.0
+                for i in 0..n {
+                    let slot_x = inner.x + slot_w * i.to_f32()
+                    if !labels[i].is_empty() {
+                        let tw = text_width(labels[i], fs)
+                        ops.push(Op.Text {
+                            at: Point.new(slot_x + (slot_w - tw) / 2.0, ty),
+                            text: labels[i].clone(),
+                            size: fs,
+                            color,
+                        })
+                    }
+                }
+                if selected < n {
+                    let sx = inner.x + slot_w * selected.to_f32()
+                    let uy = inner.y + inner.h
+                    ops.push(Op.Line {
+                        a: Point.new(sx, uy),
+                        b: Point.new(sx + slot_w, uy),
+                        color,
+                        width: 2.0,
+                    })
+                }
+            }
+        },
+        .Spacer => (),
+    }
+}
+
+priv fn walk<M>(t: Tree<M>, idx: u64, mut ops: Vec<Op>) {
+    emit_node(t, idx, mut ops)
+    let n = t.nodes[idx].children.len()
+    for i in 0..n {
+        let child = t.nodes[idx].children[i]
+        walk(t, child, mut ops)
+    }
+}
+
+/// Builds the display list for a laid-out tree in paint order.
+pub fn build<M>(t: Tree<M>) -> DisplayList {
+    let ops: Vec<Op> = Vec.new<Op>()
+    if t.nodes.len() == 0 {
+        return DisplayList { ops }
+    }
+    walk(t, 0, mut ops)
+    DisplayList { ops }
+}

@@ -1,0 +1,513 @@
+/// Unit tests for `core/display.blood`.
+namespace kingkitblood
+
+@derive(Copy, Eq, Show)
+priv enum DisplayMsg {
+    Hit,
+    Tab(u64),
+}
+
+priv fn count_text(ops: Vec<Op>) -> u64 {
+    let n: u64 = 0
+    for op in ops {
+        match op {
+            .Text { .. } => n += 1,
+            _ => (),
+        }
+    }
+    n
+}
+
+priv fn count_line(ops: Vec<Op>) -> u64 {
+    let n: u64 = 0
+    for op in ops {
+        match op {
+            .Line { .. } => n += 1,
+            _ => (),
+        }
+    }
+    n
+}
+
+priv fn rect_color(op: Op) -> Color {
+    match op {
+        .Rect { color, .. } => color,
+        _ => Color.srgb(0, 0, 0, 0.0),
+    }
+}
+
+priv fn text_color(op: Op) -> Color {
+    match op {
+        .Text { color, .. } => color,
+        _ => Color.srgb(0, 0, 0, 0.0),
+    }
+}
+
+priv fn progress_list(value: f32) -> DisplayList {
+    let style = Style {
+        border: .Some(Theme.dark().border),
+        fg: .Some(Theme.dark().accent),
+        radius: 3.0,
+        ..Style.default()
+    }
+    let t: Tree<DisplayMsg> = Tree.new(
+        "root",
+        Kind.Col,
+        Style { pad: Insets.all(10.0), ..Style.default() },
+    )
+    Tree.add(mut t, 0, "progress", Kind.Progress { value }, style, .Fill, .Fixed(6.0))
+    layout(mut t, 120.0, 100.0)
+    build(t)
+}
+
+priv fn toggle_list(checked: bool) -> DisplayList {
+    let style = Style {
+        bg: .Some(Theme.dark().surface),
+        fg: .Some(Theme.dark().accent),
+        border: .Some(Theme.dark().border),
+        border_w: 1.0,
+        pad: Insets.xy(4.0, 3.0),
+        radius: 4.0,
+        font_size: 10.0,
+        ..Style.default()
+    }
+    let t: Tree<DisplayMsg> = Tree.new(
+        "toggle",
+        Kind.Toggle { text: "On", checked, action: Option.None },
+        style,
+    )
+    layout(mut t, 80.0, 20.0)
+    build(t)
+}
+
+priv fn themed_list(theme: Theme) -> DisplayList {
+    let root_style = Style {
+        bg: .Some(theme.bg),
+        fg: .Some(theme.text),
+        border: .Some(theme.border),
+        border_w: 1.0,
+        pad: Insets.all(8.0),
+        gap: 4.0,
+        font_size: 10.0,
+        ..Style.default()
+    }
+    let label_style = Style {
+        fg: .Some(theme.text),
+        font_size: 10.0,
+        ..Style.default()
+    }
+    let progress_style = Style {
+        border: .Some(theme.border),
+        fg: .Some(theme.accent),
+        ..Style.default()
+    }
+    let t: Tree<DisplayMsg> = Tree.new("root", Kind.Col, root_style)
+    Tree.add(mut t, 0, "label", Kind.Label { text: "Hi" }, label_style, .Hug, .Hug)
+    Tree.add(
+        mut t,
+        0,
+        "progress",
+        Kind.Progress { value: 0.5 },
+        progress_style,
+        .Fill,
+        .Fixed(6.0),
+    )
+    layout(mut t, 200.0, 100.0)
+    build(t)
+}
+
+test "Panel > Label builds panel Rect then label Text" {
+    let panel_bg = Color.srgb(10, 20, 30, 1.0)
+    let panel_border = Color.srgb(40, 50, 60, 1.0)
+    let label_fg = Color.srgb(220, 230, 240, 1.0)
+    let panel_style = Style {
+        bg: .Some(panel_bg),
+        border: .Some(panel_border),
+        border_w: 1.0,
+        pad: Insets.all(10.0),
+        radius: 4.0,
+        ..Style.default()
+    }
+    let label_style = Style {
+        fg: .Some(label_fg),
+        pad: Insets.xy(2.0, 3.0),
+        font_size: 10.0,
+        ..Style.default()
+    }
+    let t: Tree<DisplayMsg> = Tree.new("root", Kind.Panel, panel_style)
+    Tree.add(mut t, 0, "label", Kind.Label { text: "Hi" }, label_style, .Hug, .Hug)
+    layout(mut t, 200.0, 100.0)
+    let list = build(t)
+    assert list.ops.len() == 2
+    match list.ops[0] {
+        .Rect { bounds, color, radius, border, border_w } => {
+            assert bounds == Rect.new(0.0, 0.0, 200.0, 100.0)
+            assert color == panel_bg
+            assert radius == 4.0
+            assert border == panel_border
+            assert border_w == 1.0
+        },
+        _ => assert false,
+    }
+    match list.ops[1] {
+        .Text { at, text, size, color } => {
+            assert at == Point.new(12.0, 13.0)
+            assert text == "Hi"
+            assert size == 10.0
+            assert color == label_fg
+        },
+        _ => assert false,
+    }
+}
+
+test "Panel with no bg and no border emits no Rect for itself" {
+    let label_fg = Color.srgb(200, 210, 220, 1.0)
+    let t: Tree<DisplayMsg> = Tree.new("root", Kind.Panel, Style.default())
+    Tree.add(
+        mut t,
+        0,
+        "label",
+        Kind.Label { text: "A" },
+        Style { fg: .Some(label_fg), font_size: 10.0, ..Style.default() },
+        .Hug,
+        .Hug,
+    )
+    layout(mut t, 100.0, 50.0)
+    let list = build(t)
+    assert list.ops.len() == 1
+    match list.ops[0] {
+        .Text { at, text, size, color } => {
+            assert at == Point.new(0.0, 0.0)
+            assert text == "A"
+            assert size == 10.0
+            assert color == label_fg
+        },
+        _ => assert false,
+    }
+}
+
+test "Border-only Panel emits a Rect with transparent fill" {
+    let bd = Color.srgb(1, 2, 3, 1.0)
+    let style = Style { border: .Some(bd), border_w: 2.0, ..Style.default() }
+    let t: Tree<DisplayMsg> = Tree.new("root", Kind.Panel, style)
+    layout(mut t, 50.0, 20.0)
+    let list = build(t)
+    assert list.ops.len() == 1
+    match list.ops[0] {
+        .Rect { bounds, color, radius, border, border_w } => {
+            assert bounds == Rect.new(0.0, 0.0, 50.0, 20.0)
+            assert color == Color.srgb(0, 0, 0, 0.0)
+            assert radius == 0.0
+            assert border == bd
+            assert border_w == 2.0
+        },
+        _ => assert false,
+    }
+}
+
+test "Spacer and empty Label emit no ops" {
+    let t: Tree<DisplayMsg> = Tree.new("root", Kind.Col, Style.default())
+    Tree.add(
+        mut t,
+        0,
+        "spacer",
+        Kind.Spacer,
+        Style { bg: .Some(Color.srgb(9, 9, 9, 1.0)), ..Style.default() },
+        .Fill,
+        .Fixed(10.0),
+    )
+    Tree.add(
+        mut t,
+        0,
+        "empty",
+        Kind.Label { text: "" },
+        Style { fg: .Some(Color.srgb(9, 9, 9, 1.0)), ..Style.default() },
+        .Hug,
+        .Hug,
+    )
+    layout(mut t, 100.0, 100.0)
+    let list = build(t)
+    assert list.ops.len() == 0
+}
+
+test "Paint order is parent before children in children order" {
+    let style = Style { bg: .Some(Color.srgb(5, 5, 5, 1.0)), ..Style.default() }
+    let label_style = Style { font_size: 10.0, ..Style.default() }
+    let t: Tree<DisplayMsg> = Tree.new("root", Kind.Col, style)
+    Tree.add(mut t, 0, "a", Kind.Label { text: "A" }, label_style, .Hug, .Hug)
+    Tree.add(mut t, 0, "b", Kind.Label { text: "B" }, label_style, .Hug, .Hug)
+    layout(mut t, 100.0, 100.0)
+    let list = build(t)
+    assert list.ops.len() == 3
+    match list.ops[0] {
+        .Rect { .. } => (),
+        _ => assert false,
+    }
+    match list.ops[1] {
+        .Text { text, .. } => assert text == "A",
+        _ => assert false,
+    }
+    match list.ops[2] {
+        .Text { text, .. } => assert text == "B",
+        _ => assert false,
+    }
+}
+
+test "Progress clamps value below 0, above 1 and NaN" {
+    let accent = Theme.dark().accent
+    let border = Theme.dark().border
+
+    let low = progress_list(-0.5)
+    assert low.ops.len() == 2
+    match low.ops[0] {
+        .Rect { bounds, color, .. } => {
+            assert bounds == Rect.new(10.0, 10.0, 100.0, 6.0)
+            assert color == border
+        },
+        _ => assert false,
+    }
+    match low.ops[1] {
+        .Rect { bounds, color, .. } => {
+            assert bounds == Rect.new(10.0, 10.0, 0.0, 6.0)
+            assert color == accent
+        },
+        _ => assert false,
+    }
+
+    let high = progress_list(1.5)
+    assert high.ops.len() == 2
+    match high.ops[1] {
+        .Rect { bounds, .. } => assert bounds == Rect.new(10.0, 10.0, 100.0, 6.0),
+        _ => assert false,
+    }
+
+    let z: f32 = 0.0
+    let nan = progress_list(z / z)
+    assert nan.ops.len() == 2
+    match nan.ops[1] {
+        .Rect { bounds, .. } => assert bounds == Rect.new(10.0, 10.0, 0.0, 6.0),
+        _ => assert false,
+    }
+
+    let half = progress_list(0.25)
+    assert half.ops.len() == 2
+    match half.ops[1] {
+        .Rect { bounds, color, .. } => {
+            assert bounds == Rect.new(10.0, 10.0, 25.0, 6.0)
+            assert color == accent
+        },
+        _ => assert false,
+    }
+}
+
+test "Toggle checked vs unchecked changes indicator color" {
+    let checked = toggle_list(true)
+    let unchecked = toggle_list(false)
+    assert checked.ops.len() == 3
+    assert unchecked.ops.len() == 3
+
+    match checked.ops[0] {
+        .Rect { bounds, color, radius, border, border_w } => {
+            assert bounds == Rect.new(0.0, 0.0, 80.0, 20.0)
+            assert color == Theme.dark().surface
+            assert radius == 4.0
+            assert border == Theme.dark().border
+            assert border_w == 1.0
+        },
+        _ => assert false,
+    }
+    match checked.ops[1] {
+        .Text { at, text, size, color } => {
+            assert at == Point.new(34.0, 3.0)
+            assert text == "On"
+            assert size == 10.0
+            assert color == Theme.dark().accent
+        },
+        _ => assert false,
+    }
+
+    let checked_color = match checked.ops[2] {
+        .Rect { bounds, color, .. } => {
+            assert bounds == Rect.new(64.0, 4.0, 12.0, 12.0)
+            color
+        },
+        _ => Color.srgb(0, 0, 0, 0.0),
+    }
+    let unchecked_color = match unchecked.ops[2] {
+        .Rect { bounds, color, .. } => {
+            assert bounds == Rect.new(64.0, 4.0, 12.0, 12.0)
+            color
+        },
+        _ => Color.srgb(0, 0, 0, 0.0),
+    }
+    assert checked_color == Theme.dark().accent
+    assert unchecked_color == Theme.dark().border
+    assert checked_color != unchecked_color
+}
+
+test "Button emits background Rect and centered Text" {
+    let style = Style {
+        bg: .Some(Theme.dark().surface),
+        fg: .Some(Theme.dark().text),
+        border: .Some(Theme.dark().border),
+        border_w: 1.0,
+        pad: Insets.xy(4.0, 3.0),
+        radius: 4.0,
+        font_size: 10.0,
+        ..Style.default()
+    }
+    let t: Tree<DisplayMsg> = Tree.new(
+        "button",
+        Kind.Button { text: "OK", action: Option.Some(DisplayMsg.Hit) },
+        style,
+    )
+    layout(mut t, 80.0, 20.0)
+    let list = build(t)
+    assert list.ops.len() == 2
+    match list.ops[0] {
+        .Rect { bounds, color, radius, border, border_w } => {
+            assert bounds == Rect.new(0.0, 0.0, 80.0, 20.0)
+            assert color == Theme.dark().surface
+            assert radius == 4.0
+            assert border == Theme.dark().border
+            assert border_w == 1.0
+        },
+        _ => assert false,
+    }
+    match list.ops[1] {
+        .Text { at, text, size, color } => {
+            assert at == Point.new(34.0, 3.0)
+            assert text == "OK"
+            assert size == 10.0
+            assert color == Theme.dark().text
+        },
+        _ => assert false,
+    }
+}
+
+test "Tabs emits slot Texts and one underline for the selected tab" {
+    let style = Style {
+        bg: .Some(Theme.dark().surface),
+        fg: .Some(Theme.dark().text),
+        pad: Insets.xy(4.0, 2.0),
+        gap: 6.0,
+        font_size: 10.0,
+        ..Style.default()
+    }
+    let labels: Vec<str> = ["One", "Two"]
+    let t: Tree<DisplayMsg> = Tree.new(
+        "tabs",
+        Kind.Tabs {
+            labels,
+            selected: 1u64,
+            actions: [DisplayMsg.Tab(0), DisplayMsg.Tab(1)],
+        },
+        style,
+    )
+    layout(mut t, 100.0, 20.0)
+    let list = build(t)
+    assert list.ops.len() == 4
+    assert count_text(list.ops) == 2
+    assert count_line(list.ops) == 1
+
+    match list.ops[0] {
+        .Rect { bounds, color, .. } => {
+            assert bounds == Rect.new(0.0, 0.0, 100.0, 20.0)
+            assert color == Theme.dark().surface
+        },
+        _ => assert false,
+    }
+    match list.ops[1] {
+        .Text { at, text, size, color } => {
+            assert at == Point.new(18.0, 3.0)
+            assert text == "One"
+            assert size == 10.0
+            assert color == Theme.dark().text
+        },
+        _ => assert false,
+    }
+    match list.ops[2] {
+        .Text { at, text, .. } => {
+            assert at == Point.new(64.0, 3.0)
+            assert text == "Two"
+        },
+        _ => assert false,
+    }
+    match list.ops[3] {
+        .Line { a, b, color, width } => {
+            assert a == Point.new(50.0, 18.0)
+            assert b == Point.new(96.0, 18.0)
+            assert color == Theme.dark().text
+            assert width == 2.0
+        },
+        _ => assert false,
+    }
+}
+
+test "Empty Tabs emits no Text or Line ops" {
+    let labels: Vec<str> = []
+    let t: Tree<DisplayMsg> = Tree.new(
+        "tabs",
+        Kind.Tabs { labels, selected: 0u64, actions: [] },
+        Style { bg: .Some(Theme.dark().surface), ..Style.default() },
+    )
+    layout(mut t, 100.0, 20.0)
+    let list = build(t)
+    assert count_text(list.ops) == 0
+    assert count_line(list.ops) == 0
+    assert list.ops.len() == 1
+    match list.ops[0] {
+        .Rect { .. } => (),
+        _ => assert false,
+    }
+
+    let plain_labels: Vec<str> = []
+    let plain: Tree<DisplayMsg> = Tree.new(
+        "tabs",
+        Kind.Tabs { labels: plain_labels, selected: 0u64, actions: [] },
+        Style.default(),
+    )
+    layout(mut plain, 100.0, 20.0)
+    let plain_list = build(plain)
+    assert plain_list.ops.len() == 0
+}
+
+test "Tabs skips Text for an empty label" {
+    let labels: Vec<str> = ["", "Two"]
+    let t: Tree<DisplayMsg> = Tree.new(
+        "tabs",
+        Kind.Tabs {
+            labels,
+            selected: 0u64,
+            actions: [DisplayMsg.Tab(0), DisplayMsg.Tab(1)],
+        },
+        Style { fg: .Some(Theme.dark().text), font_size: 10.0, ..Style.default() },
+    )
+    layout(mut t, 100.0, 20.0)
+    let list = build(t)
+    assert count_text(list.ops) == 1
+    assert count_line(list.ops) == 1
+    match list.ops[0] {
+        .Text { text, .. } => assert text == "Two",
+        _ => assert false,
+    }
+}
+
+test "Rebuilding with light theme styles changes op colors" {
+    let dark = themed_list(Theme.dark())
+    let light = themed_list(Theme.light())
+    assert dark.ops.len() == 4
+    assert light.ops.len() == 4
+
+    assert rect_color(dark.ops[0]) == Theme.dark().bg
+    assert rect_color(light.ops[0]) == Theme.light().bg
+    assert rect_color(dark.ops[0]) != rect_color(light.ops[0])
+
+    assert text_color(dark.ops[1]) == Theme.dark().text
+    assert text_color(light.ops[1]) == Theme.light().text
+    assert text_color(dark.ops[1]) != text_color(light.ops[1])
+
+    assert rect_color(dark.ops[3]) == Theme.dark().accent
+    assert rect_color(light.ops[3]) == Theme.light().accent
+    assert rect_color(dark.ops[3]) != rect_color(light.ops[3])
+}
