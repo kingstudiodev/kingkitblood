@@ -72,7 +72,7 @@ pub const PAGES: [str; 36] = [
     "Viewbox",
     "Flyout",
     "Refresh",
-    "Tree data grid (Pro)",
+    "Tree data grid",
     "Markdown",
 ]
 
