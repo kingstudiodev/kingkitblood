@@ -105,7 +105,7 @@ Press Escape or close the window to exit the gallery.
 
 - `~/.blood/bin/blood check` -> `ok: check`
 - `~/.blood/bin/blood check gallery/` -> `ok: check`
-- `~/.blood/bin/blood test --engine vm` -> 77 passed (60 core, 17 gallery), 0 failed
-- `~/.blood/bin/blood test core/ --engine vm` -> 60 passed
-- `~/.blood/bin/blood test gallery/ --engine vm` -> 17 passed
+- `~/.blood/bin/blood test --engine vm` -> 109 passed (81 core, 28 gallery), 0 failed
+- `~/.blood/bin/blood test core/ --engine vm` -> 81 passed
+- `~/.blood/bin/blood test gallery/ --engine vm` -> 28 passed
 - `~/.blood/bin/blood lint gallery/` -> `ok: 0 lint findings`
