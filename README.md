@@ -7,6 +7,18 @@ GUI core modelled in Blood, with a gallery app rendered through the Blood `ui` p
 
 ![KingKitBlood gallery](assets/gallery.png)
 
+## Status and limitations
+
+Proof of concept, not production-ready. The deterministic core and native gallery path work,
+with these limits:
+
+- Text layout uses the deterministic estimated metrics in `core/layout.blood`; the native
+  `ui` backend uses the host shaper's glyphs at the same point sizes.
+- Single surface, no damage tracking: every state change rebuilds layout and the display list.
+- Pointer-move routing back into `Runtime.pointer_move` is not wired in the native backend.
+- The native window requires the Blood toolchain plus Clang and Linux desktop development
+  libraries.
+
 ## What is proven
 
 - **Deterministic core (`core/`, package `kingkitblood`)**, independent of `ui`:
@@ -95,10 +107,3 @@ Press Escape or close the window to exit the gallery.
 - `~/.blood/bin/blood test core/ --engine vm` -> 60 passed
 - `~/.blood/bin/blood test gallery/ --engine vm` -> 17 passed
 - `~/.blood/bin/blood lint gallery/` -> `ok: 0 lint findings`
-
-## Environment limits
-
-- Text layout uses the deterministic estimated metrics in `core/layout.blood`; the native
-  `ui` backend uses the host shaper's glyphs at the same point sizes.
-- Single surface, no damage tracking: every state change rebuilds layout and the display list.
-- Pointer-move routing back into `Runtime.pointer_move` is not wired in the native backend.
