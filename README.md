@@ -5,6 +5,8 @@ KingKit is a cross-platform retained-mode GUI framework.
 KingKitBlood is a proof-of-concept port of KingKit from Rust to Blood: a retained-mode
 GUI core modelled in Blood, with a gallery app rendered through the Blood `ui` package.
 
+The license is MITNC-1.1. The full text is in [`LICENSE`](LICENSE).
+
 ![KingKitBlood gallery](assets/gallery.png)
 
 ## Status and limitations
