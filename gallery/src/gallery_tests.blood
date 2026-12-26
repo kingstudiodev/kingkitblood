@@ -29,7 +29,6 @@ priv fn button_label(t: kingkitblood.Tree<Msg>, key: str) -> str {
     match kingkitblood.Tree.find(t, key) {
         .Some(i) => match t.nodes[i].kind {
             .Button { text, .. } => text.clone(),
-            .Toggle { text, .. } => text.clone(),
             _ => "",
         },
         .None => "",
@@ -39,31 +38,29 @@ priv fn button_label(t: kingkitblood.Tree<Msg>, key: str) -> str {
 priv fn action_of(t: kingkitblood.Tree<Msg>, key: str) -> Option<Msg> {
     match kingkitblood.Tree.find(t, key) {
         .Some(i) => match t.nodes[i].kind {
-            .Button { action, .. } => action,
-            .Toggle { action, .. } => action,
+            .Button { action, .. } => action.clone(),
+            .Toggle { action, .. } => action.clone(),
+            .Checkbox { action, .. } => action.clone(),
+            .Switch { action, .. } => action.clone(),
+            .Radio { action, .. } => action.clone(),
+            .Select { action, .. } => action.clone(),
+            .Expander { action, .. } => action.clone(),
             _ => Option.None,
         },
         .None => Option.None,
     }
 }
 
-priv fn toggle_checked(t: kingkitblood.Tree<Msg>, key: str) -> Option<bool> {
+priv fn checked_of(t: kingkitblood.Tree<Msg>, key: str) -> Option<bool> {
     match kingkitblood.Tree.find(t, key) {
         .Some(i) => match t.nodes[i].kind {
             .Toggle { checked, .. } => Option.Some(checked),
+            .Checkbox { checked, .. } => Option.Some(checked),
+            .Switch { checked, .. } => Option.Some(checked),
+            .Radio { checked, .. } => Option.Some(checked),
             _ => Option.None,
         },
         .None => Option.None,
-    }
-}
-
-priv fn progress_value(t: kingkitblood.Tree<Msg>, key: str) -> f32 {
-    match kingkitblood.Tree.find(t, key) {
-        .Some(i) => match t.nodes[i].kind {
-            .Progress { value } => value,
-            _ => -1.0,
-        },
-        .None => -1.0,
     }
 }
 
@@ -78,36 +75,6 @@ priv fn w_of(t: kingkitblood.Tree<Msg>, key: str) -> kingkitblood.Sizing {
     match kingkitblood.Tree.find(t, key) {
         .Some(i) => t.nodes[i].w,
         .None => kingkitblood.Sizing.Hug,
-    }
-}
-
-priv fn is_panel(t: kingkitblood.Tree<Msg>, key: str) -> bool {
-    match kingkitblood.Tree.find(t, key) {
-        .Some(i) => match t.nodes[i].kind {
-            .Panel => true,
-            _ => false,
-        },
-        .None => false,
-    }
-}
-
-priv fn box_label(t: kingkitblood.Tree<Msg>, key: str) -> str {
-    match kingkitblood.Tree.find(t, key) {
-        .Some(i) => match t.nodes[i].kind {
-            .Panel => {
-                if t.nodes[i].children.len() > 0 {
-                    let child = t.nodes[i].children[0]
-                    match t.nodes[child].kind {
-                        .Label { text } => text.clone(),
-                        _ => "",
-                    }
-                } else {
-                    ""
-                }
-            },
-            _ => "",
-        },
-        .None => "",
     }
 }
 
@@ -127,126 +94,219 @@ priv fn keys_valid(t: kingkitblood.Tree<Msg>) -> bool {
     ok
 }
 
-priv fn count_buttons(t: kingkitblood.Tree<Msg>, want: Msg) -> u64 {
-    let n: u64 = 0
-    for i in 0..t.nodes.len() {
-        match t.nodes[i].kind {
-            .Button { action, .. } => match action {
-                .Some(msg) => if msg == want { n += 1 },
-                .None => (),
-            },
-            _ => (),
-        }
-    }
-    n
-}
-
-priv fn count_labels(t: kingkitblood.Tree<Msg>, want: str) -> u64 {
-    let n: u64 = 0
-    for i in 0..t.nodes.len() {
-        match t.nodes[i].kind {
-            .Label { text } => if text == want { n += 1 },
-            _ => (),
-        }
-    }
-    n
-}
+// ---------------------------------------------------------------------------
+// State defaults and reducer.
+// ---------------------------------------------------------------------------
 
 test "State has the briefed defaults" {
-    let s = State { page: Page.Widgets }
-    assert s.page == Page.Widgets
+    let s = State {}
+    assert s.page == 0
     assert s.dark
+    assert s.filter.is_empty()
     assert s.clicks == 0
-    assert !s.checked_a
-    assert s.checked_b
+    assert !s.check_a
+    assert s.check_b
+    assert s.switch_a
+    assert !s.switch_b
+    assert s.radio == 1
     assert s.tab == 0
+    assert s.tab3 == 0
+    assert (s.slider - 0.35).abs() < 0.0001
+    assert s.field_text.is_empty()
+    assert s.select_sel == 0
+    assert s.select_open == 0
+    assert s.combo_sel == 1
+    assert s.combo_open == 0
+    assert s.list_sel == 1
+    assert s.tree_sel == 0
+    assert s.menu_open == 0
+    assert s.menu_status == 0
+    assert s.expander_open
+    assert s.split_x == 200.0
+    assert s.dialog == 0
+    assert !s.popover
+    assert !s.context_open
+    assert s.day == 0
+    assert !s.refreshed
+    assert s.nav_sel == 0
 }
 
-test "State.update AddOne increments clicks and leaves other fields alone" {
-    let s = State { page: Page.Widgets }
+test "State.update AddOne increments and Reset clears clicks" {
+    let s = State {}
     assert s.update(Msg.AddOne)
-    assert s.clicks == 1
     assert s.update(Msg.AddOne)
     assert s.clicks == 2
-    assert s.page == Page.Widgets
-    assert s.dark
-    assert !s.checked_a
-    assert s.checked_b
-    assert s.tab == 0
-}
-
-test "State.update Reset clears clicks and tab and keeps checks" {
-    let s = State { page: Page.Layout, clicks: 4, checked_a: true, checked_b: false, tab: 1 }
     assert s.update(Msg.Reset)
     assert s.clicks == 0
-    assert s.tab == 0
-    assert s.checked_a
-    assert !s.checked_b
-    assert s.page == Page.Layout
     assert !s.update(Msg.Reset)
-    assert s.clicks == 0
-    assert s.tab == 0
-    assert s.checked_a
-    assert !s.checked_b
 }
 
-test "State.update flips dark and check toggles" {
-    let s = State { page: Page.Widgets }
-    assert s.update(Msg.ToggleDark)
+test "State.update Go rejects invalid and current pages and closes overlays" {
+    let s = State { dialog: 1, popover: true, context_open: true }
+    assert !s.update(Msg.Go(0))
+    assert !s.update(Msg.Go(PAGE_COUNT))
+    assert s.page == 0
+    assert s.update(Msg.Go(12))
+    assert s.page == 12
+    assert s.dialog == 0
+    assert !s.popover
+    assert !s.context_open
+    assert !s.update(Msg.Go(12))
+}
+
+test "State.update SetDark and toggle messages flip only their field" {
+    let s = State {}
+    assert s.update(Msg.SetDark(false))
     assert !s.dark
-    assert s.update(Msg.ToggleDark)
-    assert s.dark
+    assert !s.update(Msg.SetDark(false))
     assert s.update(Msg.ToggleA)
-    assert s.checked_a
+    assert s.check_a
     assert s.update(Msg.ToggleA)
-    assert !s.checked_a
+    assert !s.check_a
+    assert s.update(Msg.ToggleA)
+    assert s.check_a
     assert s.update(Msg.ToggleB)
-    assert !s.checked_b
-    assert s.update(Msg.ToggleB)
-    assert s.checked_b
+    assert !s.check_b
+    assert s.update(Msg.SwitchA)
+    assert !s.switch_a
+    assert s.update(Msg.SwitchB)
+    assert s.switch_b
     assert s.clicks == 0
-    assert s.page == Page.Widgets
-    assert s.tab == 0
 }
 
-test "State.update Tab accepts 0 and 1 and ignores invalid or unchanged tabs" {
-    let s = State { page: Page.Widgets }
+test "State.update RadioPick validates 1 to 3" {
+    let s = State {}
+    assert !s.update(Msg.RadioPick(0))
+    assert !s.update(Msg.RadioPick(4))
+    assert !s.update(Msg.RadioPick(1))
+    assert s.update(Msg.RadioPick(3))
+    assert s.radio == 3
+    assert !s.update(Msg.RadioPick(3))
+}
+
+test "State.update Tab and Tab3 validate slot indexes" {
+    let s = State {}
     assert s.update(Msg.Tab(1))
-    assert s.tab == 1
+    assert !s.update(Msg.Tab(2))
     assert !s.update(Msg.Tab(1))
     assert s.update(Msg.Tab(0))
-    assert s.tab == 0
-    assert !s.update(Msg.Tab(0))
-    assert !s.update(Msg.Tab(2))
-    assert s.tab == 0
-
-    let s2 = State { page: Page.Widgets, tab: 1 }
-    assert !s2.update(Msg.Tab(2))
-    assert s2.tab == 1
+    assert s.update(Msg.Tab3(2))
+    assert !s.update(Msg.Tab3(3))
+    assert !s.update(Msg.Tab3(2))
 }
 
-test "State.update Quit leaves state unchanged" {
-    let s = State { page: Page.Widgets, clicks: 3 }
+test "State.update SliderSet clamps to zero through one" {
+    let s = State {}
+    assert s.update(Msg.SliderSet(-0.5))
+    assert s.slider == 0.0
+    assert s.update(Msg.SliderSet(1.5))
+    assert s.slider == 1.0
+    assert s.update(Msg.SliderSet(0.25))
+    assert (s.slider - 0.25).abs() < 0.0001
+    assert !s.update(Msg.SliderSet(0.25))
+}
+
+test "State.update text messages store trimmed-free values" {
+    let s = State {}
+    assert s.update(Msg.FilterSet("tab"))
+    assert s.filter == "tab"
+    assert !s.update(Msg.FilterSet("tab"))
+    assert s.update(Msg.FilterSet(""))
+    assert s.filter.is_empty()
+    assert s.update(Msg.FieldSet("Ping"))
+    assert s.field_text == "Ping"
+    assert !s.update(Msg.FieldSet("Ping"))
+}
+
+test "State.update select toggle and pick" {
+    let s = State {}
+    assert s.update(Msg.SelectToggle(SELECT_REGION_ID))
+    assert s.select_open == SELECT_REGION_ID
+    assert s.update(Msg.SelectToggle(SELECT_REGION_ID))
+    assert s.select_open == 0
+    assert s.update(Msg.SelectPick(SELECT_REGION_ID, 2))
+    assert s.select_sel == 2
+    assert !s.update(Msg.SelectPick(SELECT_REGION_ID, 2))
+    assert s.update(Msg.SelectPick(SELECT_PRIORITY_ID, 3))
+    assert s.combo_sel == 3
+    assert !s.update(Msg.SelectPick(SELECT_PRIORITY_ID, 9))
+}
+
+test "State.update list, tree, menu, tool, expander, split, dialog, popover, context, day, refresh, nav" {
+    let s = State {}
+    assert s.update(Msg.ListPick(2))
+    assert s.list_sel == 2
+    assert !s.update(Msg.ListPick(2))
+    assert s.update(Msg.TreeToggle(TREE_SRC_ID))
+    assert s.tree_open[TREE_SRC_ID]
+    assert s.update(Msg.TreePick(6))
+    assert s.tree_sel == 6
+    assert s.update(Msg.MenuOpen(1))
+    assert s.menu_open == 1
+    assert s.update(Msg.MenuPick(1, 1))
+    assert s.menu_open == 0
+    assert s.menu_status == MENU_OFFSETS[1] + 1 + 1
+    assert s.update(Msg.ToolPick(4))
+    assert s.tool_hit == 5
+    assert s.update(Msg.ExpanderToggle)
+    assert !s.expander_open
+    assert s.update(Msg.SplitTo(50.0))
+    assert s.split_x == 140.0
+    assert s.update(Msg.SplitTo(900.0))
+    assert s.split_x == 460.0
+    assert s.update(Msg.DialogOpen)
+    assert s.dialog == 1
+    assert !s.update(Msg.DialogOpen)
+    assert s.update(Msg.DialogClose)
+    assert s.dialog == 0
+    assert s.update(Msg.PopoverToggle)
+    assert s.popover
+    assert s.update(Msg.ContextOpen)
+    assert s.context_open
+    assert s.update(Msg.ContextPick(1))
+    assert !s.context_open
+    assert s.context_sel == 1
+    assert s.update(Msg.DayPick(15))
+    assert s.day == 15
+    assert !s.update(Msg.DayPick(0))
+    assert !s.update(Msg.DayPick(31))
+    assert s.update(Msg.Refresh)
+    assert s.refreshed
+    assert s.update(Msg.NavPick(2))
+    assert s.nav_sel == 2
     assert !s.update(Msg.Quit)
-    assert s.clicks == 3
 }
 
-test "State.update Go changes page and rejects the current page" {
-    let s = State { page: Page.Widgets }
-    assert !s.update(Msg.Go(Page.Widgets))
-    assert s.page == Page.Widgets
-    assert s.update(Msg.Go(Page.Layout))
-    assert s.page == Page.Layout
-    assert !s.update(Msg.Go(Page.Layout))
-    assert s.update(Msg.Go(Page.Theme))
-    assert s.page == Page.Theme
-    assert !s.update(Msg.Go(Page.Theme))
-    assert s.update(Msg.Go(Page.Widgets))
-    assert s.page == Page.Widgets
+// ---------------------------------------------------------------------------
+// Catalog helpers.
+// ---------------------------------------------------------------------------
+
+test "category_pages groups pages and honors the filter" {
+    let s = State {}
+    let actions = category_pages(s, 0)
+    assert actions.len() == 1
+    assert actions[0] == 0
+    let text_entry = category_pages(s, 1)
+    assert text_entry.len() == 2
+    assert text_entry.contains(1)
+    assert text_entry.contains(21)
+    let charts = category_pages(s, 7)
+    assert charts.len() == 0
+    let filtered = State { filter: "tab" }
+    let navigation = category_pages(filtered, 3)
+    assert navigation.len() == 1
+    assert navigation[0] == 7
+    let mixed = State { filter: "  TAB  " }
+    assert category_pages(mixed, 3).len() == 1
+    assert category_pages(s, 9).len() == 0
 }
 
-test "build_tree root is a themed Col with padding and gap" {
-    let t = build_tree(State { page: Page.Widgets })
+// ---------------------------------------------------------------------------
+// Shell structure.
+// ---------------------------------------------------------------------------
+
+test "build_tree root is a themed Col with header, sidebar space and content" {
+    let t = build_tree(State {})
     assert t.nodes.len() > 0
     assert t.nodes[0].key == "root"
     match t.nodes[0].kind {
@@ -254,237 +314,318 @@ test "build_tree root is a themed Col with padding and gap" {
         _ => assert false,
     }
     let root_style = t.nodes[0].style
-    assert root_style.pad == kingkitblood.Insets.all(16.0)
-    assert root_style.gap == 16.0
-    assert root_style.bg == Option.Some(kingkitblood.Theme.dark().surface)
+    assert root_style.bg == Option.Some(kingkitblood.Theme.dark().bg)
     assert root_style.fg == Option.Some(kingkitblood.Theme.dark().text)
+    assert has_key(t, "header")
+    assert has_key(t, "header_rule")
+    assert has_key(t, "body")
+    assert has_key(t, "sidebar_space")
+    assert has_key(t, "gutter")
+    assert has_key(t, "content")
+    assert has_key(t, "heading")
+    assert has_key(t, "page_title")
+    assert has_key(t, "caption")
+    assert label_text(t, "title") == "Widgets"
+    assert label_text(t, "count") == "36 widgets · 2 themes"
+    assert label_text(t, "page_title") == "Button"
+    assert label_text(t, "caption") == CAPTIONS[0]
+    assert action_of(t, "theme_light") == Option.Some(Msg.SetDark(false))
+    assert action_of(t, "theme_dark") == Option.Some(Msg.SetDark(true))
+    assert has_key(t, "field_filter")
 }
 
-test "build_tree top row has title, three page buttons and theme button" {
-    let t = build_tree(State { page: Page.Widgets })
-    assert has_key(t, "top")
-    let top = index_of(t, "top")
-    match t.nodes[top].kind {
-        .Row => (),
+test "switching dark changes root style and stage tag" {
+    let dark = build_tree(State {})
+    let light = build_tree(State { dark: false })
+    let dark_root = style_of(dark, "root")
+    let light_root = style_of(light, "root")
+    assert dark_root.bg == Option.Some(kingkitblood.Theme.dark().bg)
+    assert light_root.bg == Option.Some(kingkitblood.Theme.light().bg)
+    assert dark_root.bg != light_root.bg
+    assert label_text(dark, "stage_tag") == "DARK"
+    assert label_text(light, "stage_tag") == "LIGHT"
+}
+
+// ---------------------------------------------------------------------------
+// Page builders.
+// ---------------------------------------------------------------------------
+
+test "page 0 Button exposes counter and actions" {
+    let t = build_tree(State {})
+    assert label_text(t, "counter") == "Clicks: 0"
+    assert button_label(t, "add_one") == "Add one"
+    assert action_of(t, "add_one") == Option.Some(Msg.AddOne)
+    assert button_label(t, "reset") == "Reset"
+    assert action_of(t, "reset") == Option.Some(Msg.Reset)
+    let t3 = build_tree(State { clicks: 3 })
+    assert label_text(t3, "counter") == "Clicks: 3"
+}
+
+test "page 1 TextField carries value and status follows it" {
+    let t = build_tree(State { page: 1 })
+    match t.nodes[index_of(t, "field_name")].kind {
+        .TextField { value, tag, .. } => {
+            assert value.is_empty()
+            assert tag == 0
+        },
         _ => assert false,
     }
-    assert t.nodes[top].children.len() == 5
-    assert t.nodes[top].children[0] == index_of(t, "title")
-    assert t.nodes[top].children[1] == index_of(t, "nav_widgets")
-    assert t.nodes[top].children[2] == index_of(t, "nav_layout")
-    assert t.nodes[top].children[3] == index_of(t, "nav_theme")
-    assert t.nodes[top].children[4] == index_of(t, "toggle_dark")
-    assert label_text(t, "title") == "KingKitBlood"
-    assert style_of(t, "title").font_size == 24.0
-    assert button_label(t, "nav_widgets") == "Widgets"
-    assert action_of(t, "nav_widgets") == Option.Some(Msg.Go(Page.Widgets))
-    assert button_label(t, "nav_layout") == "Layout"
-    assert action_of(t, "nav_layout") == Option.Some(Msg.Go(Page.Layout))
-    assert button_label(t, "nav_theme") == "Theme"
-    assert action_of(t, "nav_theme") == Option.Some(Msg.Go(Page.Theme))
-    assert button_label(t, "toggle_dark") == "Dark"
-    assert action_of(t, "toggle_dark") == Option.Some(Msg.ToggleDark)
-    assert count_buttons(t, Msg.Go(Page.Widgets)) == 1
-    assert count_buttons(t, Msg.Go(Page.Layout)) == 1
-    assert count_buttons(t, Msg.Go(Page.Theme)) == 1
-    assert count_buttons(t, Msg.ToggleDark) == 1
+    assert label_text(t, "field_status") == "Nothing typed yet"
+    let typed = build_tree(State { page: 1, field_text: "Ping" })
+    assert label_text(typed, "field_status") == "You typed: Ping"
 }
 
-test "build_tree Widgets page exposes counter, buttons, toggles, tabs, progress and card" {
-    let t = build_tree(State { page: Page.Widgets })
-    assert label_text(t, "counter") == "Clicks: 0"
-    assert button_label(t, "add_one") != ""
-    assert action_of(t, "add_one") == Option.Some(Msg.AddOne)
-    assert button_label(t, "reset") != ""
-    assert action_of(t, "reset") == Option.Some(Msg.Reset)
-    assert toggle_checked(t, "toggle_a") == Option.Some(false)
-    assert action_of(t, "toggle_a") == Option.Some(Msg.ToggleA)
-    assert toggle_checked(t, "toggle_b") == Option.Some(true)
-    assert action_of(t, "toggle_b") == Option.Some(Msg.ToggleB)
+test "page 2 Checkbox squares reflect state" {
+    let t = build_tree(State { page: 2 })
+    assert checked_of(t, "check_a") == Option.Some(false)
+    assert checked_of(t, "check_b") == Option.Some(true)
+    assert action_of(t, "check_a") == Option.Some(Msg.ToggleA)
+    assert action_of(t, "check_b") == Option.Some(Msg.ToggleB)
+    assert label_text(t, "check_status") == "Terms only"
+}
 
-    assert has_key(t, "tabs")
-    let tabs = index_of(t, "tabs")
-    match t.nodes[tabs].kind {
+test "page 3 Switch pills reflect state" {
+    let t = build_tree(State { page: 3 })
+    assert checked_of(t, "switch_a") == Option.Some(true)
+    assert checked_of(t, "switch_b") == Option.Some(false)
+    assert action_of(t, "switch_a") == Option.Some(Msg.SwitchA)
+    assert label_text(t, "switch_status") == "Wi-Fi is on"
+}
+
+test "page 4 Radio group selects one" {
+    let t = build_tree(State { page: 4, radio: 2 })
+    assert checked_of(t, "radio_0") == Option.Some(false)
+    assert checked_of(t, "radio_1") == Option.Some(true)
+    assert checked_of(t, "radio_2") == Option.Some(false)
+    assert label_text(t, "radio_status") == "Chosen: ${RADIO_LABELS[1]}"
+}
+
+test "page 5 Slider and page 6 Progress carry values" {
+    let t = build_tree(State { page: 5, slider: 0.5, clicks: 4 })
+    match t.nodes[index_of(t, "slider_main")].kind {
+        .Slider { value, min, max, .. } => {
+            assert value == 0.5
+            assert min == 0.0
+            assert max == 1.0
+        },
+        _ => assert false,
+    }
+    assert label_text(t, "slider_status") == "Volume: 50%"
+    let p = build_tree(State { page: 6, clicks: 4 })
+    match p.nodes[index_of(p, "progress")].kind {
+        .Progress { value } => assert (value - 0.4).abs() < 0.0001,
+        _ => assert false,
+    }
+    assert label_text(p, "progress_status") == "4/10"
+}
+
+test "page 7 Tabs selects and swaps card text" {
+    let t = build_tree(State { page: 7 })
+    match t.nodes[index_of(t, "tabs")].kind {
         .Tabs { labels, selected, actions } => {
             assert labels.len() == 2
             assert labels[0] == "Overview"
             assert labels[1] == "Proof"
             assert selected == 0
-            assert actions.len() == 2
             assert actions[0] == Msg.Tab(0)
             assert actions[1] == Msg.Tab(1)
         },
         _ => assert false,
     }
-
-    assert progress_value(t, "progress") == 0.0
-    assert has_key(t, "card")
-    assert has_key(t, "card_label")
-    assert label_text(t, "card_label").contains("Overview")
+    assert label_text(t, "tabs_card_label").contains("Overview")
+    let t1 = build_tree(State { page: 7, tab: 1 })
+    assert label_text(t1, "tabs_card_label").contains("Proof")
 }
 
-test "build_tree Layout page shows fixed and fill boxes and nested panel" {
-    let t = build_tree(State { page: Page.Layout })
-    assert has_key(t, "layout_row")
-    let row = index_of(t, "layout_row")
-    match t.nodes[row].kind {
-        .Row => (),
+test "page 8 Select and page 21 Combo carry options" {
+    let t = build_tree(State { page: 8 })
+    match t.nodes[index_of(t, "select_region")].kind {
+        .Select { options, selected, id, action } => {
+            assert options.len() == 4
+            assert selected == 0
+            assert id == SELECT_REGION_ID
+            assert action == Option.Some(Msg.SelectToggle(SELECT_REGION_ID))
+        },
         _ => assert false,
     }
-    assert t.nodes[row].children.len() == 3
-    assert t.nodes[row].children[0] == index_of(t, "box_fixed")
-    assert t.nodes[row].children[1] == index_of(t, "box_fill_1")
-    assert t.nodes[row].children[2] == index_of(t, "box_fill_2")
-    assert is_panel(t, "box_fixed")
-    assert is_panel(t, "box_fill_1")
-    assert is_panel(t, "box_fill_2")
-    assert box_label(t, "box_fixed") == "Fixed 120"
-    assert box_label(t, "box_fill_1") == "Fill"
-    assert box_label(t, "box_fill_2") == "Fill"
-    assert w_of(t, "box_fixed") == kingkitblood.Sizing.Fixed(120.0)
-    assert w_of(t, "box_fill_1") == kingkitblood.Sizing.Fill
-    assert w_of(t, "box_fill_2") == kingkitblood.Sizing.Fill
-    assert count_labels(t, "Fixed 120") == 1
-    assert count_labels(t, "Fill") == 2
-
-    assert has_key(t, "nested_panel")
-    let panel = index_of(t, "nested_panel")
-    match t.nodes[panel].kind {
-        .Panel => (),
-        _ => assert false,
-    }
-    assert t.nodes[panel].children.len() == 2
-    assert style_of(t, "nested_panel").pad == kingkitblood.Insets.all(12.0)
-    assert style_of(t, "nested_panel").gap == 8.0
-    let child0 = t.nodes[panel].children[0]
-    let child1 = t.nodes[panel].children[1]
-    match t.nodes[child0].kind {
-        .Label { text } => assert !text.is_empty(),
-        _ => assert false,
-    }
-    match t.nodes[child1].kind {
-        .Label { text } => assert !text.is_empty(),
+    let combo = build_tree(State { page: 21, combo_sel: 2 })
+    match combo.nodes[index_of(combo, "select_priority")].kind {
+        .Select { selected, id, .. } => {
+            assert selected == 2
+            assert id == SELECT_PRIORITY_ID
+        },
         _ => assert false,
     }
 }
 
-test "build_tree Theme page shows theme kind, swatches and toggle" {
-    let dark = build_tree(State { page: Page.Theme, dark: true })
-    assert label_text(dark, "theme_kind").contains("Dark")
-    assert is_panel(dark, "swatch_accent")
-    assert is_panel(dark, "swatch_surface")
-    assert style_of(dark, "swatch_accent").bg == Option.Some(kingkitblood.Theme.dark().accent)
-    assert style_of(dark, "swatch_surface").bg == Option.Some(kingkitblood.Theme.dark().surface)
-    assert action_of(dark, "theme_toggle_dark") == Option.Some(Msg.ToggleDark)
-    assert button_label(dark, "theme_toggle_dark") == "Dark"
-    assert count_buttons(dark, Msg.ToggleDark) == 2
-
-    let light = build_tree(State { page: Page.Theme, dark: false })
-    assert label_text(light, "theme_kind").contains("Light")
-    assert is_panel(light, "swatch_accent")
-    assert is_panel(light, "swatch_surface")
-    assert style_of(light, "swatch_accent").bg == Option.Some(kingkitblood.Theme.light().accent)
-    assert style_of(light, "swatch_surface").bg == Option.Some(kingkitblood.Theme.light().surface)
-    assert action_of(light, "theme_toggle_dark") == Option.Some(Msg.ToggleDark)
-    assert button_label(light, "theme_toggle_dark") == "Light"
-    assert count_buttons(light, Msg.ToggleDark) == 2
-}
-
-test "switching dark changes root style and theme labels" {
-    let dark = build_tree(State { page: Page.Widgets, dark: true })
-    let light = build_tree(State { page: Page.Widgets, dark: false })
-    let dark_root = style_of(dark, "root")
-    let light_root = style_of(light, "root")
-    assert dark_root.bg == Option.Some(kingkitblood.Theme.dark().surface)
-    assert light_root.bg == Option.Some(kingkitblood.Theme.light().surface)
-    assert dark_root.bg != light_root.bg
-    assert dark_root.fg == Option.Some(kingkitblood.Theme.dark().text)
-    assert light_root.fg == Option.Some(kingkitblood.Theme.light().text)
-    assert dark_root.fg != light_root.fg
-    assert button_label(dark, "toggle_dark") == "Dark"
-    assert button_label(light, "toggle_dark") == "Light"
-    assert style_of(dark, "card").bg == Option.Some(kingkitblood.Theme.dark().bg)
-    assert style_of(light, "card").bg == Option.Some(kingkitblood.Theme.light().bg)
-    assert style_of(dark, "card").bg != style_of(light, "card").bg
-}
-
-test "changing clicks changes counter label and progress value" {
-    let t0 = build_tree(State { page: Page.Widgets, clicks: 0 })
-    let t3 = build_tree(State { page: Page.Widgets, clicks: 3 })
-    let t15 = build_tree(State { page: Page.Widgets, clicks: 15 })
-    assert label_text(t0, "counter") == "Clicks: 0"
-    assert label_text(t3, "counter") == "Clicks: 3"
-    assert label_text(t3, "counter") != label_text(t0, "counter")
-    assert progress_value(t0, "progress").abs() < 0.0001
-    assert (progress_value(t3, "progress") - 0.3).abs() < 0.0001
-    assert progress_value(t3, "progress") != progress_value(t0, "progress")
-    assert (progress_value(t15, "progress") - 1.0).abs() < 0.0001
-}
-
-test "changing tab changes card label and tabs selection" {
-    let t0 = build_tree(State { page: Page.Widgets, tab: 0 })
-    let t1 = build_tree(State { page: Page.Widgets, tab: 1 })
-    assert label_text(t0, "card_label") != label_text(t1, "card_label")
-    assert label_text(t0, "card_label").contains("Overview")
-    assert label_text(t1, "card_label").contains("Proof")
-    match t1.nodes[index_of(t1, "tabs")].kind {
-        .Tabs { selected, .. } => assert selected == 1,
+test "pages 9 to 13 expose dialog, separator, menu, tree and toolbar" {
+    let dlg = build_tree(State { page: 9 })
+    assert action_of(dlg, "dialog_open") == Option.Some(Msg.DialogOpen)
+    let sep = build_tree(State { page: 10 })
+    match sep.nodes[index_of(sep, "sep_line")].kind {
+        .Separator { vertical } => assert !vertical,
+        _ => assert false,
+    }
+    let menu = build_tree(State { page: 11 })
+    match menu.nodes[index_of(menu, "menubar")].kind {
+        .MenuBar { titles, actions } => {
+            assert titles.len() == 3
+            assert titles[0] == "File"
+            assert actions[0] == Msg.MenuOpen(0)
+        },
+        _ => assert false,
+    }
+    let tree = build_tree(State { page: 12 })
+    match tree.nodes[index_of(tree, "tree")].kind {
+        .Tree { rows, .. } => {
+            assert rows.len() == 3
+            assert rows[0].label == "src"
+            assert rows[0].expandable
+        },
+        _ => assert false,
+    }
+    let tool = build_tree(State { page: 13 })
+    assert button_label(tool, "tool_0") == "B"
+    assert action_of(tool, "tool_8") == Option.Some(Msg.ToolPick(8))
+    assert has_key(tool, "tool_sep_1")
+    match tool.nodes[index_of(tool, "tool_sep_1")].kind {
+        .Separator { vertical } => assert vertical,
         _ => assert false,
     }
 }
 
-test "every node has a non-empty unique key across pages and themes" {
-    let widgets = build_tree(State { page: Page.Widgets })
-    assert keys_valid(widgets)
-    assert widgets.nodes.len() >= 15
-    let layout = build_tree(State { page: Page.Layout })
-    assert keys_valid(layout)
-    assert layout.nodes.len() >= 8
-    let theme = build_tree(State { page: Page.Theme })
-    assert keys_valid(theme)
-    assert theme.nodes.len() >= 8
-    let light = build_tree(State { page: Page.Widgets, dark: false })
-    assert keys_valid(light)
-    let checked = build_tree(State {
-        page: Page.Widgets,
-        tab: 1,
-        checked_a: true,
-        checked_b: false,
-    })
-    assert keys_valid(checked)
+test "expanded tree reveals children" {
+    let open = build_tree(State { page: 12, tree_open: [false, true, false, false, false, false, false, false] })
+    match open.nodes[index_of(open, "tree")].kind {
+        .Tree { rows, .. } => {
+            assert rows.len() == 5
+            assert rows[1].label == "ui"
+            assert rows[1].depth == 1
+        },
+        _ => assert false,
+    }
 }
 
-test "interactive controls define hover backgrounds distinct from their fill" {
-    let t = build_tree(State { page: Page.Widgets })
-    for key in ["nav_widgets", "nav_layout", "nav_theme", "add_one", "reset", "toggle_a", "toggle_b", "tabs"] {
-        let st = style_of(t, key)
-        let .Some(bg) = st.bg else {
-            assert false
-            return
-        }
-        let .Some(hover) = st.hover_bg else {
-            assert false
-            return
-        }
-        assert hover != bg
+test "pages 14 to 20 expose layout primitives" {
+    let t = build_tree(State { page: 14 })
+    assert has_key(t, "panels_row1")
+    assert w_of(t, "panel_b") == kingkitblood.Sizing.Fixed(120.0)
+    let tabs = build_tree(State { page: 15 })
+    match tabs.nodes[index_of(tabs, "tabcontrol")].kind {
+        .Tabs { labels, .. } => assert labels.len() == 3,
+        _ => assert false,
     }
-    let active = build_tree(State { page: Page.Widgets, dark: false })
-    let active_st = style_of(active, "nav_widgets")
-    let .Some(active_bg) = active_st.bg else {
-        assert false
-        return
+    let cards = build_tree(State { page: 16 })
+    assert has_key(cards, "cards_row")
+    match cards.nodes[index_of(cards, "card_0")].kind {
+        .Card { title } => assert title == "Starter",
+        _ => assert false,
     }
-    let .Some(active_hover) = active_st.hover_bg else {
-        assert false
-        return
+    let list = build_tree(State { page: 17 })
+    match list.nodes[index_of(list, "list")].kind {
+        .List { items, selected, actions } => {
+            assert items.len() == 4
+            assert selected == Option.Some(1)
+            assert actions[0] == Msg.ListPick(0)
+        },
+        _ => assert false,
     }
-    assert active_bg == kingkitblood.Theme.light().accent
-    assert active_hover != active_bg
+    let expander = build_tree(State { page: 18 })
+    match expander.nodes[index_of(expander, "expander")].kind {
+        .Expander { title, expanded, action } => {
+            assert title == "Advanced settings"
+            assert expanded
+            assert action == Option.Some(Msg.ExpanderToggle)
+        },
+        _ => assert false,
+    }
+    let split = build_tree(State { page: 19, split_x: 240.0 })
+    assert w_of(split, "split_left") == kingkitblood.Sizing.Fixed(240.0)
+    match split.nodes[index_of(split, "split_divider")].kind {
+        .Splitter { id } => assert id == SPLITTER_ID,
+        _ => assert false,
+    }
+    let table = build_tree(State { page: 20 })
+    match table.nodes[index_of(table, "table")].kind {
+        .Table { header, cols, cells } => {
+            assert header.len() == 3
+            assert cols == 3
+            assert cells.len() == 9
+        },
+        _ => assert false,
+    }
 }
 
-test "built tree lays out and dispatches widget clicks" {
-    let t = build_tree(State { page: Page.Widgets })
-    let r = kingkitblood.Runtime.new(t, 900.0, 620.0)
+test "pages 22 to 35 expose their controls" {
+    let ctx = build_tree(State { page: 22 })
+    assert action_of(ctx, "context_trigger") == Option.Some(Msg.ContextOpen)
+    let nav = build_tree(State { page: 23 })
+    match nav.nodes[index_of(nav, "nav_list")].kind {
+        .List { items, .. } => {
+            assert items.len() == 4
+            assert items[0] == "Home"
+        },
+        _ => assert false,
+    }
+    let cal = build_tree(State { page: 24 })
+    assert has_key(cal, "cal_1")
+    assert has_key(cal, "cal_30")
+    assert button_label(cal, "cal_7") == "7"
+    assert action_of(cal, "cal_7") == Option.Some(Msg.DayPick(7))
+    assert has_key(cal, "cal_head")
+    let card = build_tree(State { page: 25 })
+    match card.nodes[index_of(card, "card_main")].kind {
+        .Card { title } => assert title == "Enterprise",
+        _ => assert false,
+    }
+    let rt = build_tree(State { page: 26 })
+    assert label_text(rt, "rt_title") == "Rich text runs"
+    let dock = build_tree(State { page: 27 })
+    assert has_key(dock, "dock_outer")
+    assert has_key(dock, "dock_top")
+    assert has_key(dock, "dock_body")
+    let stack = build_tree(State { page: 28 })
+    match stack.nodes[index_of(stack, "stack")].kind {
+        .Col => (),
+        _ => assert false,
+    }
+    let group = build_tree(State { page: 29 })
+    match group.nodes[index_of(group, "group")].kind {
+        .Card { title } => assert title == "Group box",
+        _ => assert false,
+    }
+    let border = build_tree(State { page: 30 })
+    assert style_of(border, "border_box").border_w == 2.0
+    let vb = build_tree(State { page: 31 })
+    assert w_of(vb, "viewbox_panel") == kingkitblood.Sizing.Fixed(200.0)
+    let flyout = build_tree(State { page: 32 })
+    assert action_of(flyout, "flyout_trigger") == Option.Some(Msg.PopoverToggle)
+    let refresh = build_tree(State { page: 33 })
+    assert action_of(refresh, "refresh_btn") == Option.Some(Msg.Refresh)
+    let grid = build_tree(State { page: 34 })
+    match grid.nodes[index_of(grid, "grid_tree")].kind {
+        .Tree { rows, .. } => assert rows.len() == 3,
+        _ => assert false,
+    }
+    let md = build_tree(State { page: 35 })
+    assert label_text(md, "md_title") == "KingKitBlood Gallery"
+}
+
+test "every page builds a tree with unique keys in both themes" {
+    for page in 0..PAGE_COUNT {
+        let dark = build_tree(State { page: page })
+        assert keys_valid(dark)
+        let light = build_tree(State { page: page, dark: false })
+        assert keys_valid(light)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Layout and dispatch.
+// ---------------------------------------------------------------------------
+
+test "built tree lays out and dispatches button, checkbox and tab clicks" {
+    let r = kingkitblood.Runtime.new(build_tree(State {}), 900.0, 620.0)
 
     assert has_key(r.tree, "add_one")
     let add = index_of(r.tree, "add_one")
@@ -494,28 +635,49 @@ test "built tree lays out and dispatches widget clicks" {
     let add_click = r.click(add_bounds.x + add_bounds.w / 2.0, add_bounds.y + add_bounds.h / 2.0)
     assert add_click == Option.Some(Msg.AddOne)
 
-    assert has_key(r.tree, "toggle_b")
-    let toggle = index_of(r.tree, "toggle_b")
-    let toggle_bounds = r.tree.nodes[toggle].bounds
-    assert toggle_bounds.w > 0.0
-    assert toggle_bounds.h > 0.0
-    let toggle_click = r.click(
-        toggle_bounds.x + toggle_bounds.w / 2.0,
-        toggle_bounds.y + toggle_bounds.h / 2.0,
+    let r2 = kingkitblood.Runtime.new(build_tree(State { page: 2 }), 900.0, 620.0)
+    assert has_key(r2.tree, "check_b")
+    let check = index_of(r2.tree, "check_b")
+    let check_bounds = r2.tree.nodes[check].bounds
+    assert check_bounds.w > 0.0
+    assert check_bounds.h > 0.0
+    let check_click = r2.click(
+        check_bounds.x + check_bounds.w / 2.0,
+        check_bounds.y + check_bounds.h / 2.0,
     )
-    assert toggle_click == Option.Some(Msg.ToggleB)
+    assert check_click == Option.Some(Msg.ToggleB)
 
-    assert has_key(r.tree, "tabs")
-    let tabs = index_of(r.tree, "tabs")
-    let tabs_bounds = r.tree.nodes[tabs].bounds
-    let tabs_style = r.tree.nodes[tabs].style
+    let r7 = kingkitblood.Runtime.new(build_tree(State { page: 7 }), 900.0, 620.0)
+    assert has_key(r7.tree, "tabs")
+    let tabs = index_of(r7.tree, "tabs")
+    let tabs_bounds = r7.tree.nodes[tabs].bounds
+    let tabs_style = r7.tree.nodes[tabs].style
     let inner = tabs_bounds.inset(tabs_style.pad)
     assert inner.w > 0.0
     assert inner.h > 0.0
     let slot_w = inner.w / 2.0
-    let tab_click = r.click(
-        inner.x + slot_w * 1.5,
-        inner.y + inner.h / 2.0,
-    )
+    let tab_click = r7.click(inner.x + slot_w * 1.5, inner.y + inner.h / 2.0)
     assert tab_click == Option.Some(Msg.Tab(1))
+}
+
+test "list rows and menubar titles dispatch per-slot clicks" {
+    let list_state = State { page: 17 }
+    let r = kingkitblood.Runtime.new(build_tree(list_state), 900.0, 620.0)
+    let list = index_of(r.tree, "list")
+    let list_bounds = r.tree.nodes[list].bounds
+    let list_style = r.tree.nodes[list].style
+    let inner = list_bounds.inset(list_style.pad)
+    let row0 = r.click(inner.x + 10.0, inner.y + kingkitblood.LIST_ROW_H / 2.0)
+    assert row0 == Option.Some(Msg.ListPick(0))
+    let row2 = r.click(inner.x + 10.0, inner.y + 2.5 * kingkitblood.LIST_ROW_H)
+    assert row2 == Option.Some(Msg.ListPick(2))
+
+    let menu_state = State { page: 11 }
+    let m = kingkitblood.Runtime.new(build_tree(menu_state), 900.0, 620.0)
+    let bar = index_of(m.tree, "menubar")
+    let bar_bounds = m.tree.nodes[bar].bounds
+    let bar_style = m.tree.nodes[bar].style
+    let bar_inner = bar_bounds.inset(bar_style.pad)
+    let first = m.click(bar_inner.x + 4.0, bar_inner.y + bar_inner.h / 2.0)
+    assert first == Option.Some(Msg.MenuOpen(0))
 }

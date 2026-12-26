@@ -511,3 +511,199 @@ test "Rebuilding with light theme styles changes op colors" {
     assert rect_color(light.ops[3]) == Theme.light().accent
     assert rect_color(dark.ops[3]) != rect_color(light.ops[3])
 }
+
+priv fn count_rect(ops: Vec<Op>) -> u64 {
+    let n: u64 = 0
+    for op in ops {
+        match op {
+            .Rect { .. } => n += 1,
+            _ => (),
+        }
+    }
+    n
+}
+
+priv fn widget_list(kind: Kind<DisplayMsg>, style: Style) -> DisplayList {
+    let t: Tree<DisplayMsg> = Tree.new("w", kind, style)
+    layout(mut t, 200.0, 60.0)
+    build(t)
+}
+
+priv fn dark_widget_style() -> Style {
+    Style {
+        bg: .Some(Theme.dark().surface),
+        border: .Some(Theme.dark().border),
+        border_w: 1.0,
+        pad: Insets.xy(4.0, 4.0),
+        radius: 4.0,
+        font_size: 10.0,
+        selected_bg: .Some(Theme.dark().accent),
+        ..Style.default()
+    }
+}
+
+test "Checkbox emits a filled square with check lines when checked" {
+    let checked = widget_list(
+        Kind.Checkbox { text: "A", checked: true, action: Option.None },
+        dark_widget_style(),
+    )
+    let unchecked = widget_list(
+        Kind.Checkbox { text: "A", checked: false, action: Option.None },
+        dark_widget_style(),
+    )
+    assert count_text(checked.ops) == 1
+    assert count_line(checked.ops) == 2
+    assert count_line(unchecked.ops) == 0
+    let accent_found = false
+    for op in checked.ops {
+        match op {
+            .Rect { color, .. } => if color == Theme.dark().accent { accent_found = true },
+            _ => (),
+        }
+    }
+    assert accent_found
+}
+
+test "Switch emits a track and a knob that moves with checked" {
+    let on = widget_list(
+        Kind.Switch { text: "A", checked: true, action: Option.None },
+        dark_widget_style(),
+    )
+    let off = widget_list(
+        Kind.Switch { text: "A", checked: false, action: Option.None },
+        dark_widget_style(),
+    )
+    assert count_rect(on.ops) == 3
+    assert count_text(on.ops) == 1
+    let on_knob_x = -1.0
+    let off_knob_x = -1.0
+    for op in on.ops {
+        match op {
+            .Rect { bounds, color, .. } => if color == Theme.dark().text { on_knob_x = bounds.x },
+            _ => (),
+        }
+    }
+    for op in off.ops {
+        match op {
+            .Rect { bounds, color, .. } => if color == Theme.dark().text { off_knob_x = bounds.x },
+            _ => (),
+        }
+    }
+    assert on_knob_x > off_knob_x
+}
+
+test "Radio emits a ring and a dot only when checked" {
+    let checked = widget_list(
+        Kind.Radio { text: "A", checked: true, action: Option.None },
+        dark_widget_style(),
+    )
+    let unchecked = widget_list(
+        Kind.Radio { text: "A", checked: false, action: Option.None },
+        dark_widget_style(),
+    )
+    assert count_rect(checked.ops) == 3
+    assert count_rect(unchecked.ops) == 2
+}
+
+test "Slider emits track, fill and thumb with a proportional fill" {
+    let style = dark_widget_style()
+    let half = widget_list(Kind.Slider { id: 1, value: 0.5, min: 0.0, max: 1.0 }, style)
+    assert count_rect(half.ops) == 3
+    let fill_w = -1.0
+    for op in half.ops {
+        match op {
+            .Rect { bounds, color, .. } => if color == Theme.dark().accent && bounds.h < 10.0 { fill_w = bounds.w },
+            _ => (),
+        }
+    }
+    assert fill_w > 0.0
+    let full = widget_list(Kind.Slider { id: 1, value: 1.0, min: 0.0, max: 1.0 }, style)
+    let full_w = -1.0
+    for op in full.ops {
+        match op {
+            .Rect { bounds, color, .. } => if color == Theme.dark().accent && bounds.h < 10.0 { full_w = bounds.w },
+            _ => (),
+        }
+    }
+    assert full_w > fill_w
+}
+
+test "List paints a selection rectangle behind the selected row" {
+    let items: Vec<str> = ["A", "B", "C"]
+    let actions: Vec<DisplayMsg> = []
+    let selected = widget_list(
+        Kind.List { items: items.clone(), selected: Option.Some(1), actions: actions.clone() },
+        dark_widget_style(),
+    )
+    let plain = widget_list(
+        Kind.List { items, selected: Option.None, actions },
+        dark_widget_style(),
+    )
+    assert count_text(selected.ops) == 3
+    let sel_found = false
+    for op in selected.ops {
+        match op {
+            .Rect { color, .. } => if color == Theme.dark().accent { sel_found = true },
+            _ => (),
+        }
+    }
+    assert sel_found
+    let none_found = false
+    for op in plain.ops {
+        match op {
+            .Rect { color, .. } => if color == Theme.dark().accent { none_found = true },
+            _ => (),
+        }
+    }
+    assert !none_found
+}
+
+test "Tree paints chevrons for expandable rows" {
+    let rows: Vec<TRow> = [
+        TRow { id: 1, label: "A", depth: 0, expandable: true, expanded: false },
+        TRow { id: 2, label: "B", depth: 1, expandable: false, expanded: false },
+    ]
+    let list = widget_list(
+        Kind.Tree { rows, selected: Option.None, actions: [] },
+        dark_widget_style(),
+    )
+    assert count_line(list.ops) == 2
+    assert count_text(list.ops) == 2
+}
+
+test "Table emits header text and body cell text" {
+    let header: Vec<str> = ["H1", "H2", "H3"]
+    let cells: Vec<str> = ["a", "b", "c", "d", "e", "f"]
+    let list = widget_list(
+        Kind.Table { header, cols: 3, cells },
+        dark_widget_style(),
+    )
+    assert count_text(list.ops) == 9
+}
+
+test "MenuBar emits one text per title" {
+    let titles: Vec<str> = ["File", "Edit", "View"]
+    let list = widget_list(
+        Kind.MenuBar { titles, actions: [] },
+        dark_widget_style(),
+    )
+    assert count_text(list.ops) == 3
+}
+
+test "Card and Expander emit their header text" {
+    let card = widget_list(Kind.Card { title: "Hello" }, dark_widget_style())
+    assert count_text(card.ops) == 1
+    let expander = widget_list(
+        Kind.Expander { title: "More", expanded: false, action: Option.None },
+        dark_widget_style(),
+    )
+    assert count_text(expander.ops) == 1
+    assert count_line(expander.ops) == 2
+}
+
+test "Vertical separator and splitter emit thin vertical rects" {
+    let sep = widget_list(Kind.Separator { vertical: true }, dark_widget_style())
+    assert count_rect(sep.ops) == 1
+    let split = widget_list(Kind.Splitter { id: 1 }, dark_widget_style())
+    assert count_rect(split.ops) == 1
+}

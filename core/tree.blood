@@ -9,6 +9,15 @@ pub enum Sizing {
     Fixed(f32),
 }
 
+/// One row of a `Tree`: a label indented by `depth`, optionally expandable.
+pub struct TRow {
+    pub id: u64,
+    pub label: str,
+    pub depth: u64,
+    pub expandable: bool,
+    pub expanded: bool,
+}
+
 /// What a node renders and which message it can emit.
 pub enum Kind<M> {
     Panel,
@@ -17,9 +26,23 @@ pub enum Kind<M> {
     Label { pub text: str },
     Button { pub text: str, pub action: Option<M> },
     Toggle { pub text: str, pub checked: bool, pub action: Option<M> },
+    Checkbox { pub text: str, pub checked: bool, pub action: Option<M> },
+    Switch { pub text: str, pub checked: bool, pub action: Option<M> },
+    Radio { pub text: str, pub checked: bool, pub action: Option<M> },
     Progress { pub value: f32 },
     Tabs { pub labels: Vec<str>, pub selected: u64, pub actions: Vec<M> },
     Spacer,
+    Separator { pub vertical: bool },
+    Slider { pub id: u64, pub value: f32, pub min: f32, pub max: f32 },
+    TextField { pub label: str, pub value: str, pub tag: u64 },
+    Select { pub options: Vec<str>, pub selected: u64, pub id: u64, pub action: Option<M> },
+    List { pub items: Vec<str>, pub selected: Option<u64>, pub actions: Vec<M> },
+    Tree { pub rows: Vec<TRow>, pub selected: Option<u64>, pub actions: Vec<M> },
+    Table { pub header: Vec<str>, pub cols: u64, pub cells: Vec<str> },
+    MenuBar { pub titles: Vec<str>, pub actions: Vec<M> },
+    Card { pub title: str },
+    Expander { pub title: str, pub expanded: bool, pub action: Option<M> },
+    Splitter { pub id: u64 },
 }
 
 /// One widget in the arena. `children` holds indices into `Tree.nodes`, in insertion order.

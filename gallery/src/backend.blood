@@ -1,5 +1,6 @@
 /// Native `ui` backend: renders the KingKitBlood display list into a `ui.View<Msg>`
-/// and routes `ui` click regions back to gallery messages.
+/// with absolute placement, adds native fields, drag targets, a scrollable catalog
+/// sidebar and floating overlays, and routes clicks back to gallery messages.
 namespace kingkitblood.gallery
 
 priv fn channel(v: f32) -> u8 {
@@ -27,9 +28,9 @@ priv fn to_ui_color(c: kingkitblood.Color) -> ui.Color {
     ui.Color.srgb(channel(c.r), channel(c.g), channel(c.b), alpha(c.a))
 }
 
-priv fn hover_color(hover: Option<kingkitblood.Color>) -> Option<ui.Color> {
-    match hover {
-        .Some(c) => Option.Some(to_ui_color(c)),
+priv fn opt_color(c: Option<kingkitblood.Color>) -> Option<ui.Color> {
+    match c {
+        .Some(k) => Option.Some(to_ui_color(k)),
         .None => Option.None,
     }
 }
@@ -50,12 +51,48 @@ priv fn interactive_at(t: kingkitblood.Tree<Msg>, bounds: kingkitblood.Rect) -> 
             match t.nodes[i].kind {
                 .Button { .. } => return Option.Some(i),
                 .Toggle { .. } => return Option.Some(i),
+                .Checkbox { .. } => return Option.Some(i),
+                .Switch { .. } => return Option.Some(i),
+                .Radio { .. } => return Option.Some(i),
+                .Select { .. } => return Option.Some(i),
+                .Expander { .. } => return Option.Some(i),
+                .TextField { .. } => return Option.Some(i),
                 .Tabs { .. } => return Option.Some(i),
+                .List { .. } => return Option.Some(i),
+                .Tree { .. } => return Option.Some(i),
+                .MenuBar { .. } => return Option.Some(i),
                 _ => (),
             }
         }
     }
     Option.None
+}
+
+/// The whole-node action of a kind that clicks as one target.
+priv fn node_action(kind: kingkitblood.Kind<Msg>) -> Option<Msg> {
+    match kind {
+        .Button { action, .. } => action.clone(),
+        .Toggle { action, .. } => action.clone(),
+        .Checkbox { action, .. } => action.clone(),
+        .Switch { action, .. } => action.clone(),
+        .Radio { action, .. } => action.clone(),
+        .Select { action, .. } => action.clone(),
+        .Expander { action, .. } => action.clone(),
+        _ => Option.None,
+    }
+}
+
+priv fn is_single_action(kind: kingkitblood.Kind<Msg>) -> bool {
+    match kind {
+        .Button { .. } => true,
+        .Toggle { .. } => true,
+        .Checkbox { .. } => true,
+        .Switch { .. } => true,
+        .Radio { .. } => true,
+        .Select { .. } => true,
+        .Expander { .. } => true,
+        _ => false,
+    }
 }
 
 priv fn render_rect(
@@ -67,7 +104,7 @@ priv fn render_rect(
     border: kingkitblood.Color,
     border_w: f32,
     hover: Option<kingkitblood.Color>,
-    click: Option<Msg>,
+    move click: Option<Msg>,
 ) {
     if bounds.w <= 0.0 || bounds.h <= 0.0 {
         return
@@ -80,12 +117,12 @@ priv fn render_rect(
         radius,
         border_w: if has_border { border_w } else { 0.0 },
         border: border_color,
-        hover_bg: hover_color(hover),
+        hover_bg: opt_color(hover),
     })
     v.stack("cell_${key}", place_box(bounds.x, bounds.y)) { mut v =>
         v.rect("r", ui.Box { style: st, w: .Fixed(bounds.w), h: .Fixed(bounds.h) })
         match click {
-            .Some(msg) => v.on_click(msg),
+            .Some(msg) => v.on_click(move msg),
             .None => (),
         }
     }
@@ -163,7 +200,7 @@ priv fn render_line(
     }
 }
 
-priv fn render_tab_slot(
+priv fn render_slot(
     mut v: ui.View<Msg>,
     key: str,
     x: f32,
@@ -172,22 +209,22 @@ priv fn render_tab_slot(
     h: f32,
     radius: f32,
     hover: Option<kingkitblood.Color>,
-    msg: Msg,
+    move msg: Msg,
 ) {
     if w <= 0.0 || h <= 0.0 {
         return
     }
     let st = v.style(ui.Style {
         radius,
-        hover_bg: hover_color(hover),
+        hover_bg: opt_color(hover),
     })
     v.stack("slot_${key}", place_box(x, y)) { mut v =>
         v.rect("area", ui.Box { style: st, w: .Fixed(w), h: .Fixed(h) })
-        v.on_click(msg)
+        v.on_click(move msg)
     }
 }
 
-/// Emits one clickable region per tab slot with an action (matching core hit-test slot math).
+/// One clickable region per tab slot, matching the core hit-test slot math.
 priv fn render_tab_slots(
     mut v: ui.View<Msg>,
     key: str,
@@ -205,9 +242,9 @@ priv fn render_tab_slots(
                 if slot_w > 0.0 && inner.h > 0.0 {
                     let slots = if count < actions.len() { count } else { actions.len() }
                     for j in 0..slots {
-                        let msg: Msg = actions[j]
+                        let msg: Msg = actions[j].clone()
                         let x = inner.x + slot_w * j.to_f32()
-                        render_tab_slot(
+                        render_slot(
                             mut v,
                             "${key}_${j}",
                             x,
@@ -226,6 +263,179 @@ priv fn render_tab_slots(
     }
 }
 
+/// One clickable region per `List`/`Tree` row, matching the core row math.
+priv fn render_row_slots(
+    mut v: ui.View<Msg>,
+    key: str,
+    t: kingkitblood.Tree<Msg>,
+    idx: u64,
+    bounds: kingkitblood.Rect,
+    style: kingkitblood.Style,
+) {
+    let count: u64 = match t.nodes[idx].kind {
+        .List { items, .. } => items.len(),
+        .Tree { rows, .. } => rows.len(),
+        _ => 0,
+    }
+    let actions: Vec<Msg> = match t.nodes[idx].kind {
+        .List { actions, .. } => actions.clone(),
+        .Tree { actions, .. } => actions.clone(),
+        _ => Vec.new<Msg>(),
+    }
+    if count == 0 || actions.len() == 0 {
+        return
+    }
+    let inner = bounds.inset(style.pad)
+    if inner.w <= 0.0 || inner.h <= 0.0 {
+        return
+    }
+    let slots = if count < actions.len() { count } else { actions.len() }
+    for j in 0..slots {
+        let msg: Msg = actions[j].clone()
+        let y = inner.y + j.to_f32() * kingkitblood.LIST_ROW_H
+        render_slot(
+            mut v,
+            "${key}_${j}",
+            inner.x,
+            y,
+            inner.w,
+            kingkitblood.LIST_ROW_H,
+            style.radius,
+            style.hover_bg,
+            msg,
+        )
+    }
+}
+
+/// One clickable region per `MenuBar` title, matching the core title-slot math.
+priv fn render_menu_slots(
+    mut v: ui.View<Msg>,
+    key: str,
+    t: kingkitblood.Tree<Msg>,
+    idx: u64,
+    bounds: kingkitblood.Rect,
+    style: kingkitblood.Style,
+) {
+    match t.nodes[idx].kind {
+        .MenuBar { titles, actions, .. } => {
+            let count = titles.len()
+            if count == 0 || actions.len() == 0 {
+                return
+            }
+            let inner = bounds.inset(style.pad)
+            if inner.w <= 0.0 || inner.h <= 0.0 {
+                return
+            }
+            let fs = style.font_size
+            let x = inner.x
+            let slots = if count < actions.len() { count } else { actions.len() }
+            for j in 0..slots {
+                let msg: Msg = actions[j].clone()
+                let slot_w = kingkitblood.text_width(titles[j], fs) + 24.0
+                render_slot(
+                    mut v,
+                    "${key}_${j}",
+                    x,
+                    inner.y,
+                    slot_w,
+                    inner.h,
+                    style.radius,
+                    style.hover_bg,
+                    msg,
+                )
+                x += slot_w
+            }
+        },
+        _ => (),
+    }
+}
+
+/// The header filter field sends `FilterSet`; page fields send `FieldSet`.
+priv fn field_send_filter(move text: str) -> Msg {
+    Msg.FilterSet(text)
+}
+
+priv fn field_send_value(move text: str) -> Msg {
+    Msg.FieldSet(text)
+}
+
+/// Replaces a `TextField` surface op with a native single-line field.
+priv fn render_field(
+    mut v: ui.View<Msg>,
+    key: str,
+    t: kingkitblood.Tree<Msg>,
+    idx: u64,
+    bounds: kingkitblood.Rect,
+    style: kingkitblood.Style,
+) {
+    if bounds.w <= 0.0 || bounds.h <= 0.0 {
+        return
+    }
+    match t.nodes[idx].kind {
+        .TextField { label, value, tag } => {
+            let st = v.style(ui.Style {
+                bg: opt_color(style.bg),
+                radius: style.radius,
+                border_w: if style.border.is_some() { style.border_w } else { 0.0 },
+                border: opt_color(style.border),
+            })
+            let spec = ui.FieldSpec { w: .Fixed(bounds.w), h: .Fixed(bounds.h), style: st }
+            v.stack("cell_${key}", place_box(bounds.x, bounds.y)) { mut v =>
+                match tag {
+                    1 => v.field("f", label.clone(), value.clone(), spec, field_send_filter),
+                    _ => v.field("f", label.clone(), value.clone(), spec, field_send_value),
+                }
+            }
+        },
+        _ => (),
+    }
+}
+
+/// Transparent drag targets for `Slider` and `Splitter` nodes.
+priv fn render_drag_cells(mut v: ui.View<Msg>, t: kingkitblood.Tree<Msg>) {
+    let split_base: f32 = match kingkitblood.Tree.find(t, "split_left") {
+        .Some(i) => t.nodes[i].bounds.x,
+        .None => 0.0,
+    }
+    let st = v.style(ui.Style {})
+    let n = t.nodes.len()
+    for i in 0..n {
+        match t.nodes[i].kind {
+            .Slider { min, max, .. } => {
+                let b = t.nodes[i].bounds
+                if b.w > 0.0 && b.h > 0.0 {
+                    v.stack("drag_${i}", place_box(b.x, b.y)) { mut v =>
+                        v.rect("r", ui.Box { style: st, w: .Fixed(b.w), h: .Fixed(b.h) })
+                        v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+                            if ev.kind is .Cancel {
+                                Option.None
+                            } else {
+                                Option.Some(Msg.SliderSet(min + ui.DragEvent.ratio_x(ev) * (max - min)))
+                            }
+                        })
+                    }
+                }
+            },
+            .Splitter { .. } => {
+                let b = t.nodes[i].bounds
+                if b.w > 0.0 && b.h > 0.0 {
+                    v.stack("drag_${i}", place_box(b.x, b.y)) { mut v =>
+                        v.rect("r", ui.Box { style: st, w: .Fixed(b.w), h: .Fixed(b.h) })
+                        v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+                            if ev.kind is .Cancel {
+                                Option.None
+                            } else {
+                                Option.Some(Msg.SplitTo(ev.x - split_base))
+                            }
+                        })
+                    }
+                }
+            },
+            _ => (),
+        }
+    }
+}
+
 priv fn render_ops(mut v: ui.View<Msg>, ops: Vec<kingkitblood.Op>, t: kingkitblood.Tree<Msg>) {
     let i: u64 = 0
     for op in ops {
@@ -235,55 +445,9 @@ priv fn render_ops(mut v: ui.View<Msg>, ops: Vec<kingkitblood.Op>, t: kingkitblo
                 match interactive_at(t, bounds) {
                     .Some(idx) => {
                         let style = t.nodes[idx].style
-                        match t.nodes[idx].kind {
-                            .Button { action, .. } => match action {
-                                .Some(msg) => render_rect(
-                                    mut v,
-                                    key,
-                                    bounds,
-                                    color,
-                                    radius,
-                                    border,
-                                    border_w,
-                                    style.hover_bg,
-                                    Option.Some(msg),
-                                ),
-                                .None => render_rect(
-                                    mut v,
-                                    key,
-                                    bounds,
-                                    color,
-                                    radius,
-                                    border,
-                                    border_w,
-                                    Option.None,
-                                    Option.None,
-                                ),
-                            },
-                            .Toggle { action, .. } => match action {
-                                .Some(msg) => render_rect(
-                                    mut v,
-                                    key,
-                                    bounds,
-                                    color,
-                                    radius,
-                                    border,
-                                    border_w,
-                                    style.hover_bg,
-                                    Option.Some(msg),
-                                ),
-                                .None => render_rect(
-                                    mut v,
-                                    key,
-                                    bounds,
-                                    color,
-                                    radius,
-                                    border,
-                                    border_w,
-                                    Option.None,
-                                    Option.None,
-                                ),
-                            },
+                        let kind = t.nodes[idx].kind
+                        match kind {
+                            .TextField { .. } => render_field(mut v, key, t, idx, bounds, style),
                             .Tabs { .. } => {
                                 render_rect(
                                     mut v,
@@ -298,17 +462,53 @@ priv fn render_ops(mut v: ui.View<Msg>, ops: Vec<kingkitblood.Op>, t: kingkitblo
                                 )
                                 render_tab_slots(mut v, key, t, idx, bounds, style)
                             },
-                            _ => render_rect(
-                                mut v,
-                                key,
-                                bounds,
-                                color,
-                                radius,
-                                border,
-                                border_w,
-                                Option.None,
-                                Option.None,
-                            ),
+                            .List { .. } | .Tree { .. } => {
+                                render_rect(
+                                    mut v,
+                                    key,
+                                    bounds,
+                                    color,
+                                    radius,
+                                    border,
+                                    border_w,
+                                    Option.None,
+                                    Option.None,
+                                )
+                                render_row_slots(mut v, key, t, idx, bounds, style)
+                            },
+                            .MenuBar { .. } => {
+                                render_rect(
+                                    mut v,
+                                    key,
+                                    bounds,
+                                    color,
+                                    radius,
+                                    border,
+                                    border_w,
+                                    Option.None,
+                                    Option.None,
+                                )
+                                render_menu_slots(mut v, key, t, idx, bounds, style)
+                            },
+                            _ => {
+                                let click: Option<Msg> = if is_single_action(kind) {
+                                    node_action(kind)
+                                } else {
+                                    Option.None
+                                }
+                                let hover: Option<kingkitblood.Color> = if is_single_action(kind) { style.hover_bg } else { Option.None }
+                                render_rect(
+                                    mut v,
+                                    key,
+                                    bounds,
+                                    color,
+                                    radius,
+                                    border,
+                                    border_w,
+                                    hover,
+                                    click,
+                                )
+                            },
                         }
                     },
                     .None => render_rect(
@@ -335,9 +535,415 @@ priv fn render_ops(mut v: ui.View<Msg>, ops: Vec<kingkitblood.Op>, t: kingkitblo
     }
 }
 
+// ---------------------------------------------------------------------------
+// Native sidebar: category headers and page buttons in a scrollable column.
+// ---------------------------------------------------------------------------
+
+priv fn render_sidebar(mut v: ui.View<Msg>, s: State, height: f32) {
+    let sx = BODY_PAD_X
+    let sy = HEADER_H + 1.0 + BODY_PAD_Y
+    let sh = height - sy - BODY_PAD_Y
+    if sh <= 0.0 {
+        return
+    }
+    let head_st = v.style(ui.Style {
+        color: Option.Some(to_ui_color(kingkitblood.Theme.of(if s.dark { .Dark } else { .Light }).muted)),
+        font: ui.Font.sized(11.0, ui.FACE_REGULAR),
+    })
+    let th = kingkitblood.Theme.of(if s.dark { .Dark } else { .Light })
+    let active_st = v.style(ui.Style {
+        bg: Option.Some(to_ui_color(th.accent)),
+        color: Option.Some(to_ui_color(th.accent_text)),
+        radius: 4.0,
+        font: ui.Font.sized(13.0, ui.FACE_REGULAR),
+    })
+    let idle_st = v.style(ui.Style {
+        hover_bg: Option.Some(to_ui_color(th.surface)),
+        color: Option.Some(to_ui_color(th.text)),
+        radius: 4.0,
+        font: ui.Font.sized(13.0, ui.FACE_REGULAR),
+    })
+    v.stack("sidebar_cell", place_box(sx, sy)) { mut v =>
+        v.scroll("sidebar", ui.Box { w: .Fixed(SIDEBAR_W), h: .Fixed(sh) }, |mut v| {
+            v.col("sidebar_col", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }, |mut v| {
+                for cat in 0..9 {
+                    let pages = category_pages(s, cat)
+                    if pages.len() == 0 {
+                        continue
+                    }
+                    v.text("nav_head_${cat}", CATEGORY_TITLES[cat], head_st)
+                    v.spacer("nav_gap_${cat}", .Fill, .Fixed(4.0))
+                    for page in pages {
+                        if s.page == page {
+                            v.button_box("nav_${page}", PAGES[page], .Fill, .Fixed(NAV_ROW_H), active_st, Msg.Go(page))
+                        } else {
+                            v.button_box("nav_${page}", PAGES[page], .Fill, .Fixed(NAV_ROW_H), idle_st, Msg.Go(page))
+                        }
+                    }
+                    v.spacer("nav_pad_${cat}", .Fill, .Fixed(8.0))
+                }
+            })
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Floating overlays: dropdowns, dialog, popover and context menu.
+// ---------------------------------------------------------------------------
+
+priv fn render_dropdown(
+    mut v: ui.View<Msg>,
+    base: str,
+    x: f32,
+    y: f32,
+    w: f32,
+    options: [str; 4],
+    height: f32,
+    th: kingkitblood.Theme,
+    pick_id: u64,
+) {
+    let n: u64 = 4
+    let dh = n.to_f32() * DROP_ROW_H + 8.0
+    let dy: f32 = if y + dh > height - 8.0 { y - dh - 4.0 } else { y }
+    for i in 0..n {
+        let ry = dy + 4.0 + i.to_f32() * DROP_ROW_H
+        render_rect(
+            mut v,
+            "${base}_row_${i}",
+            kingkitblood.Rect.new(x + 4.0, ry, w - 8.0, DROP_ROW_H),
+            kingkitblood.Color.srgb(0u8, 0u8, 0u8, 0.0),
+            3.0,
+            kingkitblood.Color.srgb(0u8, 0u8, 0u8, 0.0),
+            0.0,
+            Option.Some(hover_of(th, th.surface)),
+            Option.Some(Msg.SelectPick(pick_id, i)),
+        )
+        render_text(
+            mut v,
+            "${base}_label_${i}",
+            kingkitblood.Point.new(x + 16.0, ry + (DROP_ROW_H - 14.0 * 1.4) / 2.0),
+            options[i].clone(),
+            14.0,
+            th.text,
+        )
+    }
+    render_rect(
+        mut v,
+        "${base}_panel",
+        kingkitblood.Rect.new(x, dy, w, dh),
+        kingkitblood.Color.srgb(0u8, 0u8, 0u8, 0.0),
+        6.0,
+        th.border,
+        1.0,
+        Option.None,
+        Option.None,
+    )
+}
+
+/// Number of non-separator entries in one menu.
+priv fn count_menu_rows(off: u64, cnt: u64) -> u64 {
+    let rows: u64 = 0
+    for e in 0..cnt {
+        if !MENU_ENTRIES[off + e].is_empty() {
+            rows += 1
+        }
+    }
+    rows
+}
+
+priv fn render_overlays(
+    mut v: ui.View<Msg>,
+    s: State,
+    t: kingkitblood.Tree<Msg>,
+    width: f32,
+    height: f32,
+) {
+    let th = kingkitblood.Theme.of(if s.dark { .Dark } else { .Light })
+
+    // Select / combo dropdown.
+    if s.select_open != 0 {
+        let base: str = if s.select_open == SELECT_REGION_ID { "select_region" } else { "select_priority" }
+        match kingkitblood.Tree.find(t, base) {
+            .Some(ix) => {
+                let b = t.nodes[ix].bounds
+                if s.select_open == SELECT_REGION_ID {
+                    render_dropdown(
+                        mut v,
+                        "sel",
+                        b.x,
+                        b.y + b.h + 4.0,
+                        b.w,
+                        SELECT_REGIONS,
+                        height,
+                        th,
+                        SELECT_REGION_ID,
+                    )
+                } else {
+                    render_dropdown(
+                        mut v,
+                        "combo",
+                        b.x,
+                        b.y + b.h + 4.0,
+                        b.w,
+                        SELECT_PRIORITIES,
+                        height,
+                        th,
+                        SELECT_PRIORITY_ID,
+                    )
+                }
+            },
+            .None => (),
+        }
+    }
+
+    // Menu bar dropdown.
+    if s.menu_open != 0 && s.menu_open <= 2 {
+        match kingkitblood.Tree.find(t, "menubar") {
+            .Some(ix) => {
+                let b = t.nodes[ix].bounds
+                let style = t.nodes[ix].style
+                let fs = style.font_size
+                let inner = b.inset(style.pad)
+                let tx = inner.x
+                for m in 0..s.menu_open {
+                    tx += kingkitblood.text_width(MENU_TITLES[m], fs) + 24.0
+                }
+                let menu = s.menu_open
+                let off = MENU_OFFSETS[menu]
+                let cnt = MENU_COUNTS[menu]
+                let dw: f32 = 170.0
+                let rows: u64 = count_menu_rows(off, cnt)
+                let dh = rows.to_f32() * DROP_ROW_H + 8.0
+                let dy = b.y + b.h + 2.0
+                render_rect(
+                    mut v,
+                    "menu_panel",
+                    kingkitblood.Rect.new(tx - 12.0, dy, dw, dh),
+                    kingkitblood.Color.srgb(0u8, 0u8, 0u8, 0.0),
+                    6.0,
+                    th.border,
+                    1.0,
+                    Option.None,
+                    Option.None,
+                )
+                let ry = dy + 4.0
+                for e in 0..cnt {
+                    let entry = MENU_ENTRIES[off + e]
+                    if entry.is_empty() {
+                        render_line(
+                            mut v,
+                            "menu_sep_${e}",
+                            kingkitblood.Point.new(tx - 4.0, ry + 2.0),
+                            kingkitblood.Point.new(tx + dw - 20.0, ry + 2.0),
+                            th.border,
+                            1.0,
+                        )
+                        ry += 6.0
+                    } else {
+                        render_rect(
+                            mut v,
+                            "menu_row_${e}",
+                            kingkitblood.Rect.new(tx - 4.0, ry, dw - 16.0, DROP_ROW_H),
+                            kingkitblood.Color.srgb(0u8, 0u8, 0u8, 0.0),
+                            3.0,
+                            kingkitblood.Color.srgb(0u8, 0u8, 0u8, 0.0),
+                            0.0,
+                            Option.Some(hover_of(th, th.surface)),
+                            Option.Some(Msg.MenuPick(menu, e)),
+                        )
+                        render_text(
+                            mut v,
+                            "menu_label_${e}",
+                            kingkitblood.Point.new(tx + 8.0, ry + (DROP_ROW_H - 14.0 * 1.4) / 2.0),
+                            entry,
+                            14.0,
+                            th.text,
+                        )
+                        ry += DROP_ROW_H
+                    }
+                }
+            },
+            .None => (),
+        }
+    }
+
+    // Flyout popover anchored to its trigger.
+    if s.popover {
+        match kingkitblood.Tree.find(t, "flyout_trigger") {
+            .Some(ix) => {
+                let b = t.nodes[ix].bounds
+                let pw: f32 = 220.0
+                let ph: f32 = 96.0
+                render_rect(
+                    mut v,
+                    "pop_panel",
+                    kingkitblood.Rect.new(b.x, b.y + b.h + 6.0, pw, ph),
+                    kingkitblood.Color.srgb(0u8, 0u8, 0u8, 0.0),
+                    6.0,
+                    th.border,
+                    1.0,
+                    Option.None,
+                    Option.None,
+                )
+                render_text(
+                    mut v,
+                    "pop_title",
+                    kingkitblood.Point.new(b.x + 12.0, b.y + b.h + 16.0),
+                    "Flyout",
+                    14.0,
+                    th.text,
+                )
+                render_text(
+                    mut v,
+                    "pop_body",
+                    kingkitblood.Point.new(b.x + 12.0, b.y + b.h + 38.0),
+                    "Anchored content panel.",
+                    12.0,
+                    th.muted,
+                )
+                let close_x = b.x + pw - 64.0
+                let close_y = b.y + b.h + ph - 36.0
+                render_rect(
+                    mut v,
+                    "pop_close",
+                    kingkitblood.Rect.new(close_x, close_y, 52.0, 26.0),
+                    th.accent,
+                    4.0,
+                    th.accent,
+                    1.0,
+                    Option.Some(hover_of(th, th.accent)),
+                    Option.Some(Msg.PopoverToggle),
+                )
+                render_text(
+                    mut v,
+                    "pop_close_label",
+                    kingkitblood.Point.new(close_x + 12.0, close_y + 5.0),
+                    "Close",
+                    13.0,
+                    th.accent_text,
+                )
+            },
+            .None => (),
+        }
+    }
+
+    // Context menu with a click-swallowing scrim.
+    if s.context_open {
+        let scrim = v.style(ui.Style { bg: Option.Some(ui.Color.srgb(0, 0, 0, 0.3)) })
+        v.stack("ctx_scrim_cell", place_box(0.0, 0.0)) { mut v =>
+            v.rect("ctx_scrim", ui.Box { style: scrim, w: .Fixed(width), h: .Fixed(height) })
+            v.on_click(Msg.ContextClose)
+        }
+        match kingkitblood.Tree.find(t, "context_trigger") {
+            .Some(ix) => {
+                let b = t.nodes[ix].bounds
+                let cw: f32 = 150.0
+                let ch = CONTEXT_ENTRIES.len().to_f32() * DROP_ROW_H + 8.0
+                let cx = b.x
+                let cy = b.y + b.h + 4.0
+                render_rect(
+                    mut v,
+                    "ctx_panel",
+                    kingkitblood.Rect.new(cx, cy, cw, ch),
+                    kingkitblood.Color.srgb(0u8, 0u8, 0u8, 0.0),
+                    6.0,
+                    th.border,
+                    1.0,
+                    Option.None,
+                    Option.None,
+                )
+                for i in 0..CONTEXT_ENTRIES.len() {
+                    let ry = cy + 4.0 + i.to_f32() * DROP_ROW_H
+                    render_rect(
+                        mut v,
+                        "ctx_row_${i}",
+                        kingkitblood.Rect.new(cx + 4.0, ry, cw - 8.0, DROP_ROW_H),
+                        kingkitblood.Color.srgb(0u8, 0u8, 0u8, 0.0),
+                        3.0,
+                        kingkitblood.Color.srgb(0u8, 0u8, 0u8, 0.0),
+                        0.0,
+                        Option.Some(hover_of(th, th.surface)),
+                        Option.Some(Msg.ContextPick(i)),
+                    )
+                    render_text(
+                        mut v,
+                        "ctx_label_${i}",
+                        kingkitblood.Point.new(cx + 16.0, ry + (DROP_ROW_H - 14.0 * 1.4) / 2.0),
+                        CONTEXT_ENTRIES[i].clone(),
+                        14.0,
+                        th.text,
+                    )
+                }
+            },
+            .None => (),
+        }
+    }
+
+    // Modal dialog: scrim, card, title, body and close button.
+    if s.dialog != 0 {
+        let scrim = v.style(ui.Style { bg: Option.Some(ui.Color.srgb(0, 0, 0, 0.45)) })
+        v.stack("dlg_scrim_cell", place_box(0.0, 0.0)) { mut v =>
+            v.rect("dlg_scrim", ui.Box { style: scrim, w: .Fixed(width), h: .Fixed(height) })
+            v.on_click(Msg.DialogClose)
+        }
+        let cw: f32 = 340.0
+        let ch: f32 = 170.0
+        let cx = (width - cw) / 2.0
+        let cy = (height - ch) / 2.0
+        render_rect(
+            mut v,
+            "dlg_card",
+            kingkitblood.Rect.new(cx, cy, cw, ch),
+            th.surface,
+            8.0,
+            th.border,
+            1.0,
+            Option.None,
+            Option.None,
+        )
+        render_text(
+            mut v,
+            "dlg_title",
+            kingkitblood.Point.new(cx + 20.0, cy + 18.0),
+            "Delete project?",
+            17.0,
+            th.text,
+        )
+        render_text(
+            mut v,
+            "dlg_body",
+            kingkitblood.Point.new(cx + 20.0, cy + 52.0),
+            "This cannot be undone. The scrim swallows clicks until dismissed.",
+            13.0,
+            th.muted,
+        )
+        let bx = cx + cw - 100.0
+        let by = cy + ch - 48.0
+        render_rect(
+            mut v,
+            "dlg_close",
+            kingkitblood.Rect.new(bx, by, 80.0, 30.0),
+            th.accent,
+            4.0,
+            th.accent,
+            1.0,
+            Option.Some(hover_of(th, th.accent)),
+            Option.Some(Msg.DialogClose),
+        )
+        render_text(
+            mut v,
+            "dlg_close_label",
+            kingkitblood.Point.new(bx + 28.0, by + 7.0),
+            "Close",
+            14.0,
+            th.accent_text,
+        )
+    }
+}
+
 /// Builds the gallery tree and runtime for the current viewport, renders its
-/// display list with absolute placement, and attaches click/hover regions to
-/// interactive nodes (buttons/toggles on their painted rects, tabs per slot).
+/// display list with absolute placement, then adds the native sidebar, drag
+/// targets and floating overlays.
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let width = v.width()
     let height = v.height()
@@ -347,6 +953,9 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Quit)
         render_ops(mut v, ops, rt.tree)
+        render_sidebar(mut v, s, height)
+        render_drag_cells(mut v, rt.tree)
+        render_overlays(mut v, s, rt.tree, width, height)
     }
 }
 

@@ -245,3 +245,135 @@ test "Cross-axis Fill children fill parent inner cross size" {
     assert col.nodes[fill_w].bounds == Rect.new(0.0, 0.0, 300.0, 14.0)
     assert col.nodes[hug_w].bounds == Rect.new(0.0, 14.0, 6.0, 14.0)
 }
+
+test "Checkbox, Switch and Radio hug widths add their indicator widths" {
+    let style = Style { font_size: 10.0, ..Style.default() }
+    let t: Tree<LayoutMsg> = Tree.new("root", Kind.Col, Style.default())
+    let c: u64 = Tree.add(mut t, 0, "c", Kind.Checkbox { text: "A", checked: false, action: Option.None }, style, .Hug, .Hug)
+    let s: u64 = Tree.add(mut t, 0, "s", Kind.Switch { text: "A", checked: false, action: Option.None }, style, .Hug, .Hug)
+    let r: u64 = Tree.add(mut t, 0, "r", Kind.Radio { text: "A", checked: false, action: Option.None }, style, .Hug, .Hug)
+    layout(mut t, 200.0, 100.0)
+    assert t.nodes[c].bounds.w == 28.0
+    assert t.nodes[s].bounds.w == 50.0
+    assert t.nodes[r].bounds.w == 30.0
+    assert t.nodes[c].bounds.h == 14.0
+    assert t.nodes[s].bounds.h == 14.0
+    assert t.nodes[r].bounds.h == 14.0
+}
+
+test "Separator measures a hairline or a nine-point vertical rule" {
+    let t: Tree<LayoutMsg> = Tree.new("root", Kind.Col, Style.default())
+    let h: u64 = Tree.add(mut t, 0, "h", Kind.Separator { vertical: false }, Style.default(), .Fill, .Hug)
+    let v: u64 = Tree.add(mut t, 0, "v", Kind.Separator { vertical: true }, Style.default(), .Hug, .Fill)
+    layout(mut t, 200.0, 100.0)
+    assert t.nodes[h].bounds.h == 1.0
+    assert t.nodes[v].bounds.w == 9.0
+}
+
+test "List and Tree hug to their row count times the row height" {
+    let items: Vec<str> = ["A", "BB", "CCC"]
+    let style = Style { font_size: 10.0, pad: Insets.xy(4.0, 4.0), ..Style.default() }
+    let t: Tree<LayoutMsg> = Tree.new("root", Kind.Col, Style.default())
+    let l: u64 = Tree.add(
+        mut t,
+        0,
+        "l",
+        Kind.List { items, selected: Option.None, actions: [] },
+        style,
+        .Hug,
+        .Hug,
+    )
+    let rows: Vec<TRow> = [
+        TRow { id: 1, label: "A", depth: 0, expandable: false, expanded: false },
+        TRow { id: 2, label: "B", depth: 1, expandable: false, expanded: false },
+    ]
+    let tr: u64 = Tree.add(
+        mut t,
+        0,
+        "tr",
+        Kind.Tree { rows, selected: Option.None, actions: [] },
+        style,
+        .Hug,
+        .Hug,
+    )
+    layout(mut t, 300.0, 200.0)
+    assert t.nodes[l].bounds.h == 3.0 * LIST_ROW_H + 8.0
+    assert t.nodes[tr].bounds.h == 2.0 * LIST_ROW_H + 8.0
+}
+
+test "Table reserves a header row plus one row per cell group" {
+    let style = Style { font_size: 10.0, ..Style.default() }
+    let t: Tree<LayoutMsg> = Tree.new("root", Kind.Col, Style.default())
+    let cells: Vec<str> = ["a", "b", "c", "d", "e", "f"]
+    let header: Vec<str> = ["H1", "H2", "H3"]
+    let tb: u64 = Tree.add(
+        mut t,
+        0,
+        "tb",
+        Kind.Table { header, cols: 3, cells },
+        style,
+        .Hug,
+        .Hug,
+    )
+    layout(mut t, 300.0, 200.0)
+    assert t.nodes[tb].bounds.h == TABLE_HEADER_H + 2.0 * LIST_ROW_H
+}
+
+test "Card and Expander reserve their header heights" {
+    let style = Style { font_size: 10.0, gap: 4.0, ..Style.default() }
+    let label_style = Style { font_size: 10.0, ..Style.default() }
+    let t: Tree<LayoutMsg> = Tree.new("root", Kind.Col, Style.default())
+    let card: u64 = Tree.add(mut t, 0, "card", Kind.Card { title: "T" }, style, .Hug, .Hug)
+    Tree.add(mut t, card, "body", Kind.Label { text: "B" }, label_style, .Hug, .Hug)
+    let exp_open: u64 = Tree.add(
+        mut t,
+        0,
+        "exp",
+        Kind.Expander { title: "E", expanded: true, action: Option.None },
+        style,
+        .Hug,
+        .Hug,
+    )
+    Tree.add(mut t, exp_open, "eb", Kind.Label { text: "B" }, label_style, .Hug, .Hug)
+    let exp_shut: u64 = Tree.add(
+        mut t,
+        0,
+        "shut",
+        Kind.Expander { title: "E", expanded: false, action: Option.None },
+        style,
+        .Hug,
+        .Hug,
+    )
+    Tree.add(mut t, exp_shut, "sb", Kind.Label { text: "B" }, label_style, .Hug, .Hug)
+    layout(mut t, 300.0, 200.0)
+    assert t.nodes[card].bounds.h == CARD_TITLE_H + 4.0 + 14.0
+    assert t.nodes[exp_open].bounds.h == EXPANDER_HEADER_H + 4.0 + 14.0
+    assert t.nodes[exp_shut].bounds.h == EXPANDER_HEADER_H
+}
+
+test "Slider and TextField hug to fixed natural sizes" {
+    let t: Tree<LayoutMsg> = Tree.new("root", Kind.Col, Style.default())
+    let sl: u64 = Tree.add(
+        mut t,
+        0,
+        "sl",
+        Kind.Slider { id: 1, value: 0.5, min: 0.0, max: 1.0 },
+        Style.default(),
+        .Hug,
+        .Hug,
+    )
+    let tf: u64 = Tree.add(
+        mut t,
+        0,
+        "tf",
+        Kind.TextField { label: "L", value: "", tag: 0 },
+        Style.default(),
+        .Hug,
+        .Hug,
+    )
+    layout(mut t, 300.0, 200.0)
+    assert t.nodes[sl].bounds.w == 160.0
+    assert t.nodes[sl].bounds.h == 20.0
+    assert t.nodes[tf].bounds.w == 220.0
+    assert t.nodes[tf].bounds.h == 34.0
+}

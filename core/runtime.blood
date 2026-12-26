@@ -45,6 +45,6 @@ pub fn Runtime.pointer_move<M>(mut r: Runtime<M>, x: f32, y: f32) -> Option<str>
 }
 
 /// Dispatches a click at `(x, y)` using the current tree.
-pub fn Runtime.click<M: Copy>(r: Runtime<M>, x: f32, y: f32) -> Option<M> {
+pub fn Runtime.click<M: std.Clone>(r: Runtime<M>, x: f32, y: f32) -> Option<M> {
     click(r.tree, x, y)
 }

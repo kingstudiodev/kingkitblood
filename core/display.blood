@@ -104,6 +104,63 @@ priv fn centered_text(bounds: Rect, style: Style, text: str, fallback: Color, mu
     })
 }
 
+/// Emits a surface Rect unconditionally, even when fully transparent, so the
+/// backend can match painted bounds back to the node for slot regions.
+priv fn emit_surface_forced(mut ops: Vec<Op>, bounds: Rect, style: Style) {
+    let color = match style.bg {
+        .Some(c) => c,
+        .None => transparent(),
+    }
+    let border = match style.border {
+        .Some(c) => c,
+        .None => transparent(),
+    }
+    let border_w = if style.border.is_some() { style.border_w } else { 0.0 }
+    ops.push(Op.Rect {
+        bounds,
+        color,
+        radius: style.radius,
+        border,
+        border_w,
+    })
+}
+
+priv fn check_lines(
+    mut ops: Vec<Op>,
+    ix: f32,
+    iy: f32,
+    color: Color,
+    width: f32,
+) {
+    ops.push(Op.Line {
+        a: Point.new(ix + 3.0, iy + 7.0),
+        b: Point.new(ix + 6.0, iy + 10.0),
+        color,
+        width,
+    })
+    ops.push(Op.Line {
+        a: Point.new(ix + 6.0, iy + 10.0),
+        b: Point.new(ix + 11.0, iy + 4.0),
+        color,
+        width,
+    })
+}
+
+priv fn chevron_down(mut ops: Vec<Op>, cx: f32, cy: f32, color: Color) {
+    ops.push(Op.Line {
+        a: Point.new(cx, cy - 2.0),
+        b: Point.new(cx + 4.0, cy + 2.0),
+        color,
+        width: 1.5,
+    })
+    ops.push(Op.Line {
+        a: Point.new(cx + 4.0, cy + 2.0),
+        b: Point.new(cx + 8.0, cy - 2.0),
+        color,
+        width: 1.5,
+    })
+}
+
 priv fn emit_node<M>(t: Tree<M>, idx: u64, mut ops: Vec<Op>) {
     let style = t.nodes[idx].style
     let bounds = t.nodes[idx].bounds
@@ -111,8 +168,13 @@ priv fn emit_node<M>(t: Tree<M>, idx: u64, mut ops: Vec<Op>) {
         .Panel | .Row | .Col => emit_surface(mut ops, bounds, style),
         .Label { text } => {
             if !text.is_empty() {
+                let inner = bounds.inset(style.pad)
+                let th = text_height(style.font_size)
                 ops.push(Op.Text {
-                    at: Point.new(bounds.x + style.pad.left, bounds.y + style.pad.top),
+                    at: Point.new(
+                        bounds.x + style.pad.left,
+                        inner.y + (inner.h - th) / 2.0,
+                    ),
                     text: text.clone(),
                     size: style.font_size,
                     color: fg_of(style, fallback_text()),
@@ -145,6 +207,111 @@ priv fn emit_node<M>(t: Tree<M>, idx: u64, mut ops: Vec<Op>) {
                 border_w: 0.0,
             })
         },
+        .Checkbox { text, checked, .. } => {
+            emit_surface(mut ops, bounds, style)
+            let inner = bounds.inset(style.pad)
+            let fs = style.font_size
+            let th = text_height(fs)
+            let ix = inner.x
+            let iy = inner.y + (inner.h - 14.0) / 2.0
+            if checked {
+                ops.push(Op.Rect {
+                    bounds: Rect.new(ix, iy, 14.0, 14.0),
+                    color: fg_of(style, fallback_accent()),
+                    radius: 3.0,
+                    border: transparent(),
+                    border_w: 0.0,
+                })
+                check_lines(mut ops, ix, iy, fallback_text(), 2.0)
+            } else {
+                ops.push(Op.Rect {
+                    bounds: Rect.new(ix, iy, 14.0, 14.0),
+                    color: transparent(),
+                    radius: 3.0,
+                    border: border_of(style, fallback_border()),
+                    border_w: 1.5,
+                })
+            }
+            if !text.is_empty() {
+                ops.push(Op.Text {
+                    at: Point.new(ix + 22.0, inner.y + (inner.h - th) / 2.0),
+                    text: text.clone(),
+                    size: fs,
+                    color: fg_of(style, fallback_text()),
+                })
+            }
+        },
+        .Switch { text, checked, .. } => {
+            emit_surface(mut ops, bounds, style)
+            let inner = bounds.inset(style.pad)
+            let fs = style.font_size
+            let th = text_height(fs)
+            let cy = inner.y + inner.h / 2.0
+            let track_color = if checked {
+                fg_of(style, fallback_accent())
+            } else {
+                border_of(style, fallback_border())
+            }
+            ops.push(Op.Rect {
+                bounds: Rect.new(inner.x, cy - 10.0, 36.0, 20.0),
+                color: track_color,
+                radius: 10.0,
+                border: transparent(),
+                border_w: 0.0,
+            })
+            let knob_x = if checked { inner.x + 18.0 } else { inner.x + 2.0 }
+            ops.push(Op.Rect {
+                bounds: Rect.new(knob_x, cy - 8.0, 16.0, 16.0),
+                color: fallback_text(),
+                radius: 8.0,
+                border: transparent(),
+                border_w: 0.0,
+            })
+            if !text.is_empty() {
+                ops.push(Op.Text {
+                    at: Point.new(inner.x + 44.0, cy - th / 2.0),
+                    text: text.clone(),
+                    size: fs,
+                    color: fg_of(style, fallback_text()),
+                })
+            }
+        },
+        .Radio { text, checked, .. } => {
+            emit_surface(mut ops, bounds, style)
+            let inner = bounds.inset(style.pad)
+            let fs = style.font_size
+            let th = text_height(fs)
+            let cy = inner.y + inner.h / 2.0
+            let ring_color = if checked {
+                fg_of(style, fallback_accent())
+            } else {
+                border_of(style, fallback_border())
+            }
+            ops.push(Op.Rect {
+                bounds: Rect.new(inner.x, cy - 8.0, 16.0, 16.0),
+                color: transparent(),
+                radius: 8.0,
+                border: ring_color,
+                border_w: 1.5,
+            })
+            if checked {
+                ops.push(Op.Rect {
+                    bounds: Rect.new(inner.x + 4.0, cy - 4.0, 8.0, 8.0),
+                    color: ring_color,
+                    radius: 4.0,
+                    border: transparent(),
+                    border_w: 0.0,
+                })
+            }
+            if !text.is_empty() {
+                ops.push(Op.Text {
+                    at: Point.new(inner.x + 24.0, cy - th / 2.0),
+                    text: text.clone(),
+                    size: fs,
+                    color: fg_of(style, fallback_text()),
+                })
+            }
+        },
         .Progress { value } => {
             let inner = bounds.inset(style.pad)
             let clamped = if value.is_nan() || value <= 0.0 {
@@ -168,6 +335,236 @@ priv fn emit_node<M>(t: Tree<M>, idx: u64, mut ops: Vec<Op>) {
                 border: transparent(),
                 border_w: 0.0,
             })
+        },
+        .Separator { vertical } => {
+            if vertical {
+                let cx = bounds.x + bounds.w / 2.0
+                ops.push(Op.Rect {
+                    bounds: Rect.new(cx, bounds.y, 1.0, bounds.h),
+                    color: border_of(style, fallback_border()),
+                    radius: 0.0,
+                    border: transparent(),
+                    border_w: 0.0,
+                })
+            } else {
+                let y = bounds.y + (bounds.h - 1.0) / 2.0
+                ops.push(Op.Rect {
+                    bounds: Rect.new(bounds.x, y, bounds.w, 1.0),
+                    color: border_of(style, fallback_border()),
+                    radius: 0.0,
+                    border: transparent(),
+                    border_w: 0.0,
+                })
+            }
+        },
+        .Slider { value, min, max, .. } => {
+            let inner = bounds.inset(style.pad)
+            let span = max - min
+            let ratio = if span <= 0.0 {
+                0.0
+            } else if value <= min {
+                0.0
+            } else if value >= max {
+                1.0
+            } else {
+                (value - min) / span
+            }
+            let cy = inner.y + inner.h / 2.0
+            ops.push(Op.Rect {
+                bounds: Rect.new(inner.x, cy - 1.5, inner.w, 3.0),
+                color: border_of(style, fallback_border()),
+                radius: 1.5,
+                border: transparent(),
+                border_w: 0.0,
+            })
+            ops.push(Op.Rect {
+                bounds: Rect.new(inner.x, cy - 1.5, inner.w * ratio, 3.0),
+                color: fg_of(style, fallback_accent()),
+                radius: 1.5,
+                border: transparent(),
+                border_w: 0.0,
+            })
+            ops.push(Op.Rect {
+                bounds: Rect.new(inner.x + inner.w * ratio - 7.0, cy - 7.0, 14.0, 14.0),
+                color: fg_of(style, fallback_accent()),
+                radius: 7.0,
+                border: transparent(),
+                border_w: 0.0,
+            })
+        },
+        .TextField { .. } => emit_surface(mut ops, bounds, style),
+        .Select { options, selected, .. } => {
+            emit_surface(mut ops, bounds, style)
+            let inner = bounds.inset(style.pad)
+            let fs = style.font_size
+            let th = text_height(fs)
+            let cy = inner.y + inner.h / 2.0
+            if selected < options.len() && !options[selected].is_empty() {
+                ops.push(Op.Text {
+                    at: Point.new(inner.x + 12.0, cy - th / 2.0),
+                    text: options[selected].clone(),
+                    size: fs,
+                    color: fg_of(style, fallback_text()),
+                })
+            }
+            chevron_down(mut ops, inner.x + inner.w - 22.0, cy, border_of(style, fallback_muted()))
+        },
+        .List { items, selected, .. } => {
+            emit_surface_forced(mut ops, bounds, style)
+            let inner = bounds.inset(style.pad)
+            let fs = style.font_size
+            let th = text_height(fs)
+            let n = items.len()
+            for i in 0..n {
+                let y = inner.y + i.to_f32() * LIST_ROW_H
+                let is_sel = match selected {
+                    .Some(sel) => sel == i,
+                    .None => false,
+                }
+                if is_sel {
+                    let sel_bg = match style.selected_bg {
+                        .Some(c) => c,
+                        .None => transparent(),
+                    }
+                    ops.push(Op.Rect {
+                        bounds: Rect.new(inner.x, y, inner.w, LIST_ROW_H),
+                        color: sel_bg,
+                        radius: 3.0,
+                        border: transparent(),
+                        border_w: 0.0,
+                    })
+                }
+                ops.push(Op.Text {
+                    at: Point.new(inner.x + 12.0, y + (LIST_ROW_H - th) / 2.0),
+                    text: items[i].clone(),
+                    size: fs,
+                    color: fg_of(style, fallback_text()),
+                })
+                if i + 1 < n {
+                    ops.push(Op.Rect {
+                        bounds: Rect.new(inner.x + 8.0, y + LIST_ROW_H - 1.0, inner.w - 16.0, 1.0),
+                        color: border_of(style, fallback_border()),
+                        radius: 0.0,
+                        border: transparent(),
+                        border_w: 0.0,
+                    })
+                }
+            }
+        },
+        .Tree { rows, selected, .. } => {
+            emit_surface_forced(mut ops, bounds, style)
+            let inner = bounds.inset(style.pad)
+            let fs = style.font_size
+            let th = text_height(fs)
+            let n = rows.len()
+            for i in 0..n {
+                let row = rows[i]
+                let y = inner.y + i.to_f32() * LIST_ROW_H
+                let cy = y + LIST_ROW_H / 2.0
+                let is_sel = match selected {
+                    .Some(sel) => sel == row.id,
+                    .None => false,
+                }
+                if is_sel {
+                    let sel_bg = match style.selected_bg {
+                        .Some(c) => c,
+                        .None => transparent(),
+                    }
+                    ops.push(Op.Rect {
+                        bounds: Rect.new(inner.x, y, inner.w, LIST_ROW_H),
+                        color: sel_bg,
+                        radius: 3.0,
+                        border: transparent(),
+                        border_w: 0.0,
+                    })
+                }
+                if row.expandable {
+                    let cx = inner.x + 8.0 + row.depth.to_f32() * 16.0
+                    let ink = border_of(style, fallback_muted())
+                    ops.push(Op.Line {
+                        a: Point.new(cx, cy),
+                        b: Point.new(cx + 8.0, cy),
+                        color: ink,
+                        width: 1.5,
+                    })
+                    if !row.expanded {
+                        ops.push(Op.Line {
+                            a: Point.new(cx + 4.0, cy - 4.0),
+                            b: Point.new(cx + 4.0, cy + 4.0),
+                            color: ink,
+                            width: 1.5,
+                        })
+                    }
+                }
+                ops.push(Op.Text {
+                    at: Point.new(
+                        inner.x + 24.0 + row.depth.to_f32() * 16.0,
+                        cy - th / 2.0,
+                    ),
+                    text: row.label.clone(),
+                    size: fs,
+                    color: fg_of(style, fallback_text()),
+                })
+            }
+        },
+        .Table { header, cols, cells } => {
+            emit_surface(mut ops, bounds, style)
+            let inner = bounds.inset(style.pad)
+            let fs = style.font_size
+            let th = text_height(fs)
+            let col_w = if cols == 0 { 0.0 } else { inner.w / cols.to_f32() }
+            for c in 0..header.len() {
+                if !header[c].is_empty() {
+                    ops.push(Op.Text {
+                        at: Point.new(
+                            inner.x + c.to_f32() * col_w + 12.0,
+                            inner.y + (TABLE_HEADER_H - th) / 2.0,
+                        ),
+                        text: header[c].clone(),
+                        size: fs,
+                        color: fg_of(style, fallback_accent()),
+                    })
+                }
+            }
+            ops.push(Op.Rect {
+                bounds: Rect.new(inner.x, inner.y + TABLE_HEADER_H - 1.0, inner.w, 1.0),
+                color: border_of(style, fallback_border()),
+                radius: 0.0,
+                border: transparent(),
+                border_w: 0.0,
+            })
+            let nrows = if cols == 0 { 0 } else { cells.len() / cols }
+            for r in 0..nrows {
+                let y = inner.y + TABLE_HEADER_H + r.to_f32() * LIST_ROW_H
+                for c in 0..cols {
+                    let cell = cells[r * cols + c]
+                    if !cell.is_empty() {
+                        ops.push(Op.Text {
+                            at: Point.new(
+                                inner.x + c.to_f32() * col_w + 12.0,
+                                y + (LIST_ROW_H - th) / 2.0,
+                            ),
+                            text: cell.clone(),
+                            size: fs,
+                            color: fg_of(style, fallback_text()),
+                        })
+                    }
+                }
+                if r + 1 < nrows {
+                    ops.push(Op.Rect {
+                        bounds: Rect.new(
+                            inner.x + 8.0,
+                            y + LIST_ROW_H - 1.0,
+                            inner.w - 16.0,
+                            1.0,
+                        ),
+                        color: border_of(style, fallback_border()),
+                        radius: 0.0,
+                        border: transparent(),
+                        border_w: 0.0,
+                    })
+                }
+            }
         },
         .Tabs { labels, selected, .. } => {
             emit_surface(mut ops, bounds, style)
@@ -201,6 +598,78 @@ priv fn emit_node<M>(t: Tree<M>, idx: u64, mut ops: Vec<Op>) {
                     })
                 }
             }
+        },
+        .MenuBar { titles, .. } => {
+            emit_surface_forced(mut ops, bounds, style)
+            let inner = bounds.inset(style.pad)
+            let fs = style.font_size
+            let th = text_height(fs)
+            let cy = inner.y + inner.h / 2.0
+            let x = inner.x
+            for title in titles {
+                let tw = text_width(title, fs)
+                if !title.is_empty() {
+                    ops.push(Op.Text {
+                        at: Point.new(x + 12.0, cy - th / 2.0),
+                        text: title.clone(),
+                        size: fs,
+                        color: fg_of(style, fallback_text()),
+                    })
+                }
+                x += tw + 24.0
+            }
+        },
+        .Card { title } => {
+            emit_surface(mut ops, bounds, style)
+            if !title.is_empty() {
+                ops.push(Op.Text {
+                    at: Point.new(bounds.x + style.pad.left, bounds.y + style.pad.top + 2.0),
+                    text: title.clone(),
+                    size: style.font_size,
+                    color: fg_of(style, fallback_text()),
+                })
+            }
+        },
+        .Expander { title, expanded, .. } => {
+            emit_surface(mut ops, bounds, style)
+            let inner = bounds.inset(style.pad)
+            let fs = style.font_size
+            let th = text_height(fs)
+            let cy = inner.y + EXPANDER_HEADER_H / 2.0
+            if !title.is_empty() {
+                ops.push(Op.Text {
+                    at: Point.new(inner.x + 12.0, cy - th / 2.0),
+                    text: title.clone(),
+                    size: fs,
+                    color: fg_of(style, fallback_text()),
+                })
+            }
+            let ink = border_of(style, fallback_muted())
+            let cx = inner.x + inner.w - 24.0
+            ops.push(Op.Line {
+                a: Point.new(cx, cy),
+                b: Point.new(cx + 10.0, cy),
+                color: ink,
+                width: 1.5,
+            })
+            if !expanded {
+                ops.push(Op.Line {
+                    a: Point.new(cx + 5.0, cy - 5.0),
+                    b: Point.new(cx + 5.0, cy + 5.0),
+                    color: ink,
+                    width: 1.5,
+                })
+            }
+        },
+        .Splitter => {
+            let cx = bounds.x + bounds.w / 2.0
+            ops.push(Op.Rect {
+                bounds: Rect.new(cx, bounds.y, 1.0, bounds.h),
+                color: border_of(style, fallback_border()),
+                radius: 0.0,
+                border: transparent(),
+                border_w: 0.0,
+            })
         },
         .Spacer => (),
     }

@@ -1,46 +1,340 @@
-/// Gallery application state, reducer and widget tree.
+/// Gallery application state, reducer, catalog and widget tree.
+/// The shell mirrors the KingKit gallery: a header bar with title, count,
+/// filter field and theme segment; a catalog sidebar grouped by widgets
+/// category; and a content stage showing one page at a time.
 namespace kingkitblood.gallery
 
-/// One of the gallery pages selected by the top navigation row.
-@derive(Copy, Eq, Show)
-pub enum Page {
-    Widgets,
-    Layout,
-    Theme,
+// ---------------------------------------------------------------------------
+// Shell geometry, shared with the native backend.
+// ---------------------------------------------------------------------------
+
+/// Header bar height.
+pub const HEADER_H: f32 = 56.0
+
+/// Catalog sidebar width.
+pub const SIDEBAR_W: f32 = 200.0
+
+/// Transparent gutter between sidebar and content.
+pub const GUTTER_W: f32 = 32.0
+
+/// Body horizontal padding.
+pub const BODY_PAD_X: f32 = 24.0
+
+/// Body vertical padding.
+pub const BODY_PAD_Y: f32 = 16.0
+
+/// Native sidebar row height (backend).
+pub const NAV_ROW_H: f32 = 22.0
+
+/// Dropdown row height (backend).
+pub const DROP_ROW_H: f32 = 30.0
+
+// ---------------------------------------------------------------------------
+// Catalog: pages, categories, captions and static demo data.
+// ---------------------------------------------------------------------------
+
+/// Number of catalog pages.
+pub const PAGE_COUNT: u64 = 36
+
+/// Every page, in page-index order.
+pub const PAGES: [str; 36] = [
+    "Button",
+    "Text field",
+    "Checkbox",
+    "Switch",
+    "Radio",
+    "Slider",
+    "Progress",
+    "Tabs",
+    "Select",
+    "Dialog",
+    "Separator",
+    "Menu",
+    "Tree",
+    "Toolbar",
+    "Panels",
+    "Tab control",
+    "Cards",
+    "List",
+    "Expander",
+    "Split",
+    "Table",
+    "Combo box",
+    "Context menu",
+    "Navigation",
+    "Date picker",
+    "Card",
+    "Rich text",
+    "Dock",
+    "Stack panel",
+    "Group box",
+    "Border",
+    "Viewbox",
+    "Flyout",
+    "Refresh",
+    "Tree data grid (Pro)",
+    "Markdown",
+]
+
+/// The nine widgets categories the archive sidebar groups pages by.
+pub const CATEGORY_TITLES: [str; 9] = [
+    "Actions",
+    "Text entry",
+    "Selection",
+    "Navigation",
+    "Feedback and status",
+    "Containers and layout",
+    "Data display",
+    "Charts",
+    "Complex widgets",
+]
+
+/// The category index of each page, in page order.
+pub const PAGE_CATEGORY: [u64; 36] = [
+    0, 1, 2, 2, 2, 2, 4, 3, 2, 5, 5, 3, 3, 3, 5, 5, 5, 6, 5, 5, 6, 1, 3, 3, 2, 5, 8, 5, 5, 5, 5,
+    5, 4, 4, 6, 8,
+]
+
+/// One caption per page, shown under the page title.
+pub const CAPTIONS: [str; 36] = [
+    "Press the buttons: the counter updates through a message reducer.",
+    "Type in the field; the status line shows the current value.",
+    "Check the boxes; each square is an independent checkbox.",
+    "Flip the switches; the pill tracks the checked state.",
+    "Pick one option; radios in a group are mutually exclusive.",
+    "Drag the thumb or press it; the value follows the pointer.",
+    "Press Add one to fill the progress bar toward its cap.",
+    "Switch tabs; the underline marks the selected slot.",
+    "Open the dropdown and pick a region.",
+    "Open the modal dialog; the scrim swallows clicks until dismissed.",
+    "Separators divide content with a hairline.",
+    "Open a menu from the menu bar and pick an entry.",
+    "Expand folders; tree rows indent by depth.",
+    "Press a toolbar command; the status line reports it.",
+    "Rows, columns and nested panels compose the layout primitives.",
+    "A tab control with three slots above its content.",
+    "Three cards side by side, each with a title and body.",
+    "Pick a row; the selection highlight follows the click.",
+    "Expand the section to reveal its body.",
+    "Drag the splitter to resize the left pane.",
+    "A table with a header row and hairline-separated rows.",
+    "The combo box floats its options from the trigger.",
+    "Open the context menu and pick an action.",
+    "A navigation list drives the content pane beside it.",
+    "Pick a day; past days are disabled.",
+    "A single card with a title and body.",
+    "Styled text runs: title, body, muted and accent.",
+    "A docked top bar over a left pane and a fill region.",
+    "A stack panel lays its children out in a column.",
+    "A group box frames its content with a title.",
+    "A border wraps a single child.",
+    "A viewbox scales its fixed-size content.",
+    "Open the flyout anchored to its button.",
+    "Press refresh; the label reports the last refresh.",
+    "A tree data grid pairs hierarchy with columns.",
+    "A read-only markdown preview rendered as styled text.",
+]
+
+/// The menu bar's top-level titles.
+pub const MENU_TITLES: [str; 3] = ["File", "Edit", "View"]
+
+/// Start index of each menu's entries in `MENU_ENTRIES`.
+pub const MENU_OFFSETS: [u64; 3] = [0, 4, 7]
+
+/// Entry count per menu.
+pub const MENU_COUNTS: [u64; 3] = [4, 3, 3]
+
+/// Menu entries; an empty string paints a separator.
+pub const MENU_ENTRIES: [str; 10] = [
+    "New",
+    "Open",
+    "",
+    "Delete",
+    "Cut",
+    "Copy",
+    "Paste",
+    "Zoom in",
+    "",
+    "Zoom out",
+]
+
+/// The toolbar's pressable commands (separators are not commands).
+pub const TOOL_LABELS: [str; 9] = [
+    "B",
+    "I",
+    "U",
+    "List",
+    "Link",
+    "Image",
+    "Code",
+    "100%",
+    "More",
+]
+
+/// The navigation page's list labels.
+pub const NAV_LABELS: [str; 3] = ["Home", "Files", "Settings"]
+
+/// Radio group labels.
+pub const RADIO_LABELS: [str; 3] = [
+    "Private to me",
+    "Shared with the team",
+    "Anyone with the link",
+]
+
+/// The Select page's options.
+pub const SELECT_REGIONS: [str; 4] = [
+    "US East (Virginia)",
+    "Europe (Frankfurt)",
+    "Asia Pacific (Tokyo)",
+    "South America (São Paulo)",
+]
+
+/// The Combo box page's options.
+pub const SELECT_PRIORITIES: [str; 4] = ["Low", "Medium", "High", "Critical"]
+
+/// The List page's items.
+pub const LIST_ITEMS: [str; 4] = ["Inbox", "Drafts", "Sent", "Archive"]
+
+/// The context menu's entries.
+pub const CONTEXT_ENTRIES: [str; 3] = ["Cut", "Copy", "Paste"]
+
+/// The Select page's dropdown id.
+pub const SELECT_REGION_ID: u64 = 1
+
+/// The Combo box page's dropdown id.
+pub const SELECT_PRIORITY_ID: u64 = 2
+
+/// The slider's id.
+pub const SLIDER_ID: u64 = 1
+
+/// The split page's splitter id.
+pub const SPLITTER_ID: u64 = 1
+
+/// Tree rows whose expandable parents gate their children.
+pub const TREE_SRC_ID: u64 = 1
+
+/// The tests folder row id.
+pub const TREE_TESTS_ID: u64 = 4
+
+/// The page index of the first catalog page.
+pub const PAGE_FIRST: u64 = 0
+
+// ---------------------------------------------------------------------------
+// State and messages.
+// ---------------------------------------------------------------------------
+
+/// Mutable gallery state; demo fields have briefing defaults. `filter` and
+/// `field_text` carry text, so state is not `Copy`.
+pub struct State {
+    pub page: u64 = 0,
+    pub dark: bool = true,
+    pub filter: str = "",
+    pub clicks: u64 = 0,
+    pub check_a: bool = false,
+    pub check_b: bool = true,
+    pub switch_a: bool = true,
+    pub switch_b: bool = false,
+    pub radio: u64 = 1,
+    pub tab: u64 = 0,
+    pub tab3: u64 = 0,
+    pub slider: f32 = 0.35,
+    pub field_text: str = "",
+    pub select_sel: u64 = 0,
+    pub select_open: u64 = 0,
+    pub combo_sel: u64 = 1,
+    pub combo_open: u64 = 0,
+    pub list_sel: u64 = 1,
+    pub tree_open: [bool; 8] = [false, false, false, false, false, false, false, false],
+    pub tree_sel: u64 = 0,
+    pub menu_open: u64 = 0,
+    pub menu_status: u64 = 0,
+    pub tool_hit: u64 = 0,
+    pub expander_open: bool = true,
+    pub split_x: f32 = 200.0,
+    pub dialog: u64 = 0,
+    pub popover: bool = false,
+    pub context_open: bool = false,
+    pub context_sel: u64 = 0,
+    pub day: u64 = 0,
+    pub refreshed: bool = false,
+    pub nav_sel: u64 = 0,
 }
 
-/// Messages emitted by gallery widgets and handled by `State.update`.
-@derive(Copy, Eq, Show)
+/// Messages emitted by gallery widgets and handled by `State.update`. Text
+/// payloads make `Msg` non-`Copy`.
+@derive(Eq, Show)
 pub enum Msg {
-    Go(Page),
+    Go(u64),
+    FilterSet(str),
+    FieldSet(str),
+    SetDark(bool),
     AddOne,
     Reset,
-    ToggleDark,
     ToggleA,
     ToggleB,
+    SwitchA,
+    SwitchB,
+    RadioPick(u64),
     Tab(u64),
+    Tab3(u64),
+    SliderSet(f32),
+    SelectToggle(u64),
+    SelectPick(u64, u64),
+    ListPick(u64),
+    TreeToggle(u64),
+    TreePick(u64),
+    MenuOpen(u64),
+    MenuPick(u64, u64),
+    ToolPick(u64),
+    ExpanderToggle,
+    SplitTo(f32),
+    DialogOpen,
+    DialogClose,
+    PopoverToggle,
+    ContextOpen,
+    ContextClose,
+    ContextPick(u64),
+    DayPick(u64),
+    Refresh,
+    NavPick(u64),
     Quit,
-}
-
-/// Mutable gallery state; all fields except `page` have demo defaults.
-@derive(Copy)
-pub struct State {
-    pub page: Page,
-    pub dark: bool = true,
-    pub clicks: u64 = 0,
-    pub checked_a: bool = false,
-    pub checked_b: bool = true,
-    pub tab: u64 = 0,
 }
 
 /// Applies `msg` to `s` and reports whether any field actually changed.
 pub fn State.update(mut s: State, move msg: Msg) -> bool {
     match move msg {
         .Go(page) => {
-            if s.page == page {
+            if page >= PAGE_COUNT || page == s.page {
                 return false
             }
             s.page = page
+            s.select_open = 0
+            s.combo_open = 0
+            s.menu_open = 0
+            s.popover = false
+            s.context_open = false
+            s.dialog = 0
+            true
+        },
+        .FilterSet(text) => {
+            if s.filter == text {
+                return false
+            }
+            s.filter = text.clone()
+            true
+        },
+        .FieldSet(text) => {
+            if s.field_text == text {
+                return false
+            }
+            s.field_text = text.clone()
+            true
+        },
+        .SetDark(dark) => {
+            if s.dark == dark {
+                return false
+            }
+            s.dark = dark
             true
         },
         .AddOne => {
@@ -48,35 +342,249 @@ pub fn State.update(mut s: State, move msg: Msg) -> bool {
             true
         },
         .Reset => {
-            if s.clicks == 0 && s.tab == 0 {
+            if s.clicks == 0 {
                 return false
             }
             s.clicks = 0
-            s.tab = 0
             true
         },
-        .ToggleDark => {
-            s.dark = !s.dark
-            true
-        },
-        .Quit => false,
         .ToggleA => {
-            s.checked_a = !s.checked_a
+            s.check_a = !s.check_a
             true
         },
         .ToggleB => {
-            s.checked_b = !s.checked_b
+            s.check_b = !s.check_b
+            true
+        },
+        .SwitchA => {
+            s.switch_a = !s.switch_a
+            true
+        },
+        .SwitchB => {
+            s.switch_b = !s.switch_b
+            true
+        },
+        .RadioPick(i) => {
+            if i < 1 || i > 3 || s.radio == i {
+                return false
+            }
+            s.radio = i
             true
         },
         .Tab(i) => {
-            if i > 1 || i == s.tab {
+            if i > 1 || s.tab == i {
                 return false
             }
             s.tab = i
             true
         },
+        .Tab3(i) => {
+            if i > 2 || s.tab3 == i {
+                return false
+            }
+            s.tab3 = i
+            true
+        },
+        .SliderSet(v) => {
+            let c = if v.is_nan() {
+                0.0
+            } else if v < 0.0 {
+                0.0
+            } else if v > 1.0 {
+                1.0
+            } else {
+                v
+            }
+            if s.slider == c {
+                return false
+            }
+            s.slider = c
+            true
+        },
+        .SelectToggle(id) => {
+            if s.select_open == id {
+                s.select_open = 0
+            } else {
+                s.select_open = id
+            }
+            true
+        },
+        .SelectPick(id, i) => {
+            s.select_open = 0
+            if id == SELECT_REGION_ID {
+                if i > 3 || s.select_sel == i {
+                    return false
+                }
+                s.select_sel = i
+            } else {
+                if i > 3 || s.combo_sel == i {
+                    return false
+                }
+                s.combo_sel = i
+            }
+            true
+        },
+        .ListPick(row) => {
+            if row > 3 || s.list_sel == row {
+                return false
+            }
+            s.list_sel = row
+            true
+        },
+        .TreeToggle(id) => {
+            if id > 7 {
+                return false
+            }
+            let cur = s.tree_open[id]
+            s.tree_open[id] = !cur
+            true
+        },
+        .TreePick(id) => {
+            if id > 7 || s.tree_sel == id {
+                return false
+            }
+            s.tree_sel = id
+            true
+        },
+        .MenuOpen(i) => {
+            if i > 2 {
+                return false
+            }
+            if s.menu_open == i {
+                s.menu_open = 0
+            } else {
+                s.menu_open = i
+            }
+            true
+        },
+        .MenuPick(menu, entry) => {
+            s.menu_open = 0
+            if menu > 2 || entry > 3 {
+                return false
+            }
+            let flat = MENU_OFFSETS[menu] + entry + 1
+            if s.menu_status == flat {
+                return false
+            }
+            s.menu_status = flat
+            true
+        },
+        .ToolPick(i) => {
+            if i > 8 {
+                return false
+            }
+            let next = i + 1
+            if s.tool_hit == next {
+                return false
+            }
+            s.tool_hit = next
+            true
+        },
+        .ExpanderToggle => {
+            s.expander_open = !s.expander_open
+            true
+        },
+        .SplitTo(x) => {
+            let c = if x < 140.0 {
+                140.0
+            } else if x > 460.0 {
+                460.0
+            } else {
+                x
+            }
+            if s.split_x == c {
+                return false
+            }
+            s.split_x = c
+            true
+        },
+        .DialogOpen => {
+            if s.dialog != 0 {
+                return false
+            }
+            s.dialog = 1
+            true
+        },
+        .DialogClose => {
+            if s.dialog == 0 {
+                return false
+            }
+            s.dialog = 0
+            true
+        },
+        .PopoverToggle => {
+            s.popover = !s.popover
+            true
+        },
+        .ContextOpen => {
+            if s.context_open {
+                return false
+            }
+            s.context_open = true
+            true
+        },
+        .ContextClose => {
+            if !s.context_open {
+                return false
+            }
+            s.context_open = false
+            true
+        },
+        .ContextPick(i) => {
+            s.context_open = false
+            if i > 2 || s.context_sel == i {
+                return false
+            }
+            s.context_sel = i
+            true
+        },
+        .DayPick(d) => {
+            if d < 1 || d > 30 || s.day == d {
+                return false
+            }
+            s.day = d
+            true
+        },
+        .Refresh => {
+            s.refreshed = true
+            true
+        },
+        .NavPick(i) => {
+            if i > 2 || s.nav_sel == i {
+                return false
+            }
+            s.nav_sel = i
+            true
+        },
+        .Quit => false,
     }
 }
+
+/// The page indices belonging to `category`, filtered by the current query.
+pub fn category_pages(s: State, category: u64) -> Vec<u64> {
+    let out: Vec<u64> = Vec.new<u64>()
+    if category > 8 {
+        return out
+    }
+    let query = s.filter.trim().lower()
+    for page in 0..PAGE_COUNT {
+        if PAGE_CATEGORY[page] != category {
+            continue
+        }
+        if !query.is_empty() {
+            let title = PAGES[page].lower()
+            if !title.contains(query) {
+                continue
+            }
+        }
+        out.push(page)
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Theme-aware styles.
+// ---------------------------------------------------------------------------
 
 priv fn body_style(th: kingkitblood.Theme, size: f32) -> kingkitblood.Style {
     kingkitblood.Style {
@@ -109,6 +617,16 @@ priv fn hover_of(th: kingkitblood.Theme, base: kingkitblood.Color) -> kingkitblo
         g: base.g + (th.text.g - base.g) * t,
         b: base.b + (th.text.b - base.b) * t,
         a: base.a,
+    }
+}
+
+priv fn selected_of(th: kingkitblood.Theme) -> kingkitblood.Color {
+    let t: f32 = 0.18
+    kingkitblood.Color {
+        r: th.accent.r + (th.text.r - th.accent.r) * t,
+        g: th.accent.g + (th.text.g - th.accent.g) * t,
+        b: th.accent.b + (th.text.b - th.accent.b) * t,
+        a: 1.0,
     }
 }
 
@@ -228,6 +746,102 @@ priv fn swatch_style(th: kingkitblood.Theme, bg: kingkitblood.Color, fg: kingkit
     }
 }
 
+priv fn list_style(th: kingkitblood.Theme) -> kingkitblood.Style {
+    kingkitblood.Style {
+        fg: .Some(th.text),
+        border: .Some(th.border),
+        border_w: 1.0,
+        pad: kingkitblood.Insets.xy(4.0, 4.0),
+        radius: 6.0,
+        selected_bg: .Some(selected_of(th)),
+        hover_bg: .Some(hover_of(th, th.bg)),
+        ..kingkitblood.Style.default()
+    }
+}
+
+priv fn table_style(th: kingkitblood.Theme) -> kingkitblood.Style {
+    kingkitblood.Style {
+        bg: .Some(th.bg),
+        fg: .Some(th.text),
+        border: .Some(th.border),
+        border_w: 1.0,
+        radius: 6.0,
+        font_size: 14.0,
+        ..kingkitblood.Style.default()
+    }
+}
+
+priv fn menubar_style(th: kingkitblood.Theme) -> kingkitblood.Style {
+    kingkitblood.Style {
+        bg: .Some(th.bg),
+        fg: .Some(th.text),
+        border: .Some(th.border),
+        border_w: 1.0,
+        hover_bg: .Some(hover_of(th, th.bg)),
+        pad: kingkitblood.Insets.xy(4.0, 6.0),
+        radius: 4.0,
+        font_size: 14.0,
+        ..kingkitblood.Style.default()
+    }
+}
+
+priv fn field_style(th: kingkitblood.Theme) -> kingkitblood.Style {
+    kingkitblood.Style {
+        bg: .Some(th.bg),
+        fg: .Some(th.text),
+        border: .Some(th.border),
+        border_w: 1.0,
+        radius: 4.0,
+        ..kingkitblood.Style.default()
+    }
+}
+
+priv fn separator_style(th: kingkitblood.Theme) -> kingkitblood.Style {
+    kingkitblood.Style {
+        border: .Some(th.border),
+        ..kingkitblood.Style.default()
+    }
+}
+
+priv fn splitter_style(th: kingkitblood.Theme) -> kingkitblood.Style {
+    kingkitblood.Style {
+        border: .Some(th.border),
+        hover_bg: .Some(hover_of(th, th.bg)),
+        ..kingkitblood.Style.default()
+    }
+}
+
+priv fn expander_style(th: kingkitblood.Theme) -> kingkitblood.Style {
+    kingkitblood.Style {
+        bg: .Some(th.bg),
+        fg: .Some(th.text),
+        border: .Some(th.border),
+        border_w: 1.0,
+        pad: kingkitblood.Insets.xy(12.0, 6.0),
+        gap: 8.0,
+        radius: 6.0,
+        font_size: 14.0,
+        ..kingkitblood.Style.default()
+    }
+}
+
+priv fn toolbar_style(th: kingkitblood.Theme) -> kingkitblood.Style {
+    kingkitblood.Style {
+        bg: .Some(th.bg),
+        fg: .Some(th.text),
+        border: .Some(th.border),
+        border_w: 1.0,
+        pad: kingkitblood.Insets.xy(6.0, 4.0),
+        gap: 4.0,
+        radius: 6.0,
+        ..kingkitblood.Style.default()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tree-building helpers.
+// ---------------------------------------------------------------------------
+
 priv fn add_label(
     mut t: kingkitblood.Tree<Msg>,
     parent: u64,
@@ -253,7 +867,7 @@ priv fn add_button(
     parent: u64,
     key: str,
     label: str,
-    msg: Msg,
+    move msg: Option<Msg>,
     active: bool,
     th: kingkitblood.Theme,
 ) {
@@ -263,11 +877,35 @@ priv fn add_button(
         key,
         kingkitblood.Kind.Button {
             text: label.clone(),
-            action: Option.Some(msg),
+            action: msg,
         },
         button_style(th, active),
         .Hug,
         .Hug,
+    )
+}
+
+priv fn add_fixed_button(
+    mut t: kingkitblood.Tree<Msg>,
+    parent: u64,
+    key: str,
+    label: str,
+    move msg: Option<Msg>,
+    active: bool,
+    th: kingkitblood.Theme,
+    w: f32,
+) {
+    let _ = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        key,
+        kingkitblood.Kind.Button {
+            text: label.clone(),
+            action: msg,
+        },
+        button_style(th, active),
+        .Fixed(w),
+        .Fixed(32.0),
     )
 }
 
@@ -277,7 +915,7 @@ priv fn add_toggle(
     key: str,
     label: str,
     checked: bool,
-    msg: Msg,
+    move msg: Msg,
     th: kingkitblood.Theme,
 ) {
     let _ = kingkitblood.Tree.add(
@@ -292,6 +930,369 @@ priv fn add_toggle(
         toggle_style(th),
         .Hug,
         .Hug,
+    )
+}
+
+priv fn add_check(
+    mut t: kingkitblood.Tree<Msg>,
+    parent: u64,
+    key: str,
+    label: str,
+    checked: bool,
+    move msg: Msg,
+    th: kingkitblood.Theme,
+) {
+    let _ = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        key,
+        kingkitblood.Kind.Checkbox {
+            text: label.clone(),
+            checked,
+            action: Option.Some(msg),
+        },
+        toggle_style(th),
+        .Hug,
+        .Hug,
+    )
+}
+
+priv fn add_switch(
+    mut t: kingkitblood.Tree<Msg>,
+    parent: u64,
+    key: str,
+    label: str,
+    checked: bool,
+    move msg: Msg,
+    th: kingkitblood.Theme,
+) {
+    let _ = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        key,
+        kingkitblood.Kind.Switch {
+            text: label.clone(),
+            checked,
+            action: Option.Some(msg),
+        },
+        toggle_style(th),
+        .Hug,
+        .Hug,
+    )
+}
+
+priv fn add_radio(
+    mut t: kingkitblood.Tree<Msg>,
+    parent: u64,
+    key: str,
+    label: str,
+    checked: bool,
+    move msg: Msg,
+    th: kingkitblood.Theme,
+) {
+    let _ = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        key,
+        kingkitblood.Kind.Radio {
+            text: label.clone(),
+            checked,
+            action: Option.Some(msg),
+        },
+        toggle_style(th),
+        .Hug,
+        .Hug,
+    )
+}
+
+priv fn add_separator(mut t: kingkitblood.Tree<Msg>, parent: u64, key: str, th: kingkitblood.Theme) {
+    let _ = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        key,
+        kingkitblood.Kind.Separator { vertical: false },
+        separator_style(th),
+        .Fill,
+        .Fixed(9.0),
+    )
+}
+
+/// A thin vertical rule, used between toolbar groups.
+priv fn add_vertical_separator(
+    mut t: kingkitblood.Tree<Msg>,
+    parent: u64,
+    key: str,
+    th: kingkitblood.Theme,
+) {
+    let _ = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        key,
+        kingkitblood.Kind.Separator { vertical: true },
+        separator_style(th),
+        .Fixed(9.0),
+        .Fill,
+    )
+}
+
+priv fn add_field(
+    mut t: kingkitblood.Tree<Msg>,
+    parent: u64,
+    key: str,
+    label: str,
+    value: str,
+    tag: u64,
+    th: kingkitblood.Theme,
+    w: f32,
+) {
+    let _ = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        key,
+        kingkitblood.Kind.TextField {
+            label: label.clone(),
+            value: value.clone(),
+            tag,
+        },
+        field_style(th),
+        .Fixed(w),
+        .Fixed(34.0),
+    )
+}
+
+priv fn add_slider(
+    mut t: kingkitblood.Tree<Msg>,
+    parent: u64,
+    key: str,
+    id: u64,
+    value: f32,
+    th: kingkitblood.Theme,
+    w: f32,
+) {
+    let _ = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        key,
+        kingkitblood.Kind.Slider {
+            id,
+            value,
+            min: 0.0,
+            max: 1.0,
+        },
+        kingkitblood.Style.default(),
+        .Fixed(w),
+        .Fixed(24.0),
+    )
+}
+
+priv fn add_select(
+    mut t: kingkitblood.Tree<Msg>,
+    parent: u64,
+    key: str,
+    options: [str; 4],
+    selected: u64,
+    id: u64,
+    move msg: Msg,
+    th: kingkitblood.Theme,
+) {
+    let opts: Vec<str> = Vec.new<str>()
+    for option in options {
+        opts.push(option.clone())
+    }
+    let _ = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        key,
+        kingkitblood.Kind.Select {
+            options: opts,
+            selected,
+            id,
+            action: Option.Some(msg),
+        },
+        button_style(th, false),
+        .Fixed(240.0),
+        .Hug,
+    )
+}
+
+priv fn add_list(
+    mut t: kingkitblood.Tree<Msg>,
+    parent: u64,
+    key: str,
+    items: [str; 4],
+    selected: Option<u64>,
+    actions: [Msg; 4],
+    th: kingkitblood.Theme,
+    w: f32,
+) {
+    let vec_items: Vec<str> = Vec.new<str>()
+    for item in items {
+        vec_items.push(item.clone())
+    }
+    let vec_actions: Vec<Msg> = Vec.new<Msg>()
+    for action in actions {
+        vec_actions.push(action.clone())
+    }
+    let n = items.len().to_f32()
+    let _ = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        key,
+        kingkitblood.Kind.List {
+            items: vec_items,
+            selected,
+            actions: vec_actions,
+        },
+        list_style(th),
+        .Fixed(w),
+        .Fixed(n * kingkitblood.LIST_ROW_H + 8.0),
+    )
+}
+
+priv fn add_tree(
+    mut t: kingkitblood.Tree<Msg>,
+    parent: u64,
+    key: str,
+    move rows: Vec<kingkitblood.TRow>,
+    selected: Option<u64>,
+    move actions: Vec<Msg>,
+    th: kingkitblood.Theme,
+) {
+    let n = rows.len().to_f32()
+    let _ = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        key,
+        kingkitblood.Kind.Tree {
+            rows,
+            selected,
+            actions,
+        },
+        list_style(th),
+        .Fill,
+        .Fixed(n * kingkitblood.LIST_ROW_H + 8.0),
+    )
+}
+
+priv fn add_table(
+    mut t: kingkitblood.Tree<Msg>,
+    parent: u64,
+    key: str,
+    header: [str; 3],
+    cells: [str; 9],
+    th: kingkitblood.Theme,
+) {
+    let head: Vec<str> = Vec.new<str>()
+    for h in header {
+        head.push(h.clone())
+    }
+    let body: Vec<str> = Vec.new<str>()
+    for cell in cells {
+        body.push(cell.clone())
+    }
+    let _ = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        key,
+        kingkitblood.Kind.Table {
+            header: head,
+            cols: 3,
+            cells: body,
+        },
+        table_style(th),
+        .Fill,
+        .Hug,
+    )
+}
+
+priv fn add_menubar(
+    mut t: kingkitblood.Tree<Msg>,
+    parent: u64,
+    key: str,
+    titles: [str; 3],
+    actions: [Msg; 3],
+    th: kingkitblood.Theme,
+) {
+    let vec_titles: Vec<str> = Vec.new<str>()
+    for title in titles {
+        vec_titles.push(title.clone())
+    }
+    let vec_actions: Vec<Msg> = Vec.new<Msg>()
+    for action in actions {
+        vec_actions.push(action.clone())
+    }
+    let _ = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        key,
+        kingkitblood.Kind.MenuBar {
+            titles: vec_titles,
+            actions: vec_actions,
+        },
+        menubar_style(th),
+        .Hug,
+        .Hug,
+    )
+}
+
+priv fn add_card(
+    mut t: kingkitblood.Tree<Msg>,
+    parent: u64,
+    key: str,
+    title: str,
+    th: kingkitblood.Theme,
+    w: kingkitblood.Sizing,
+) -> u64 {
+    kingkitblood.Tree.add(
+        mut t,
+        parent,
+        key,
+        kingkitblood.Kind.Card { title: title.clone() },
+        card_style(th),
+        w,
+        .Hug,
+    )
+}
+
+priv fn add_expander(
+    mut t: kingkitblood.Tree<Msg>,
+    parent: u64,
+    key: str,
+    title: str,
+    expanded: bool,
+    move msg: Msg,
+    th: kingkitblood.Theme,
+) -> u64 {
+    kingkitblood.Tree.add(
+        mut t,
+        parent,
+        key,
+        kingkitblood.Kind.Expander {
+            title: title.clone(),
+            expanded,
+            action: Option.Some(msg),
+        },
+        expander_style(th),
+        .Fill,
+        .Hug,
+    )
+}
+
+priv fn add_splitter(
+    mut t: kingkitblood.Tree<Msg>,
+    parent: u64,
+    key: str,
+    id: u64,
+    th: kingkitblood.Theme,
+) {
+    let _ = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        key,
+        kingkitblood.Kind.Splitter { id },
+        splitter_style(th),
+        .Fixed(5.0),
+        .Fill,
     )
 }
 
@@ -323,58 +1324,178 @@ priv fn add_box(
     )
 }
 
-priv fn build_widgets(
+priv fn colored_box(
     mut t: kingkitblood.Tree<Msg>,
     parent: u64,
-    s: State,
+    key: str,
+    color: kingkitblood.Color,
     th: kingkitblood.Theme,
+    w: kingkitblood.Sizing,
+    h: f32,
 ) {
-    let page = kingkitblood.Tree.add(
+    let _ = kingkitblood.Tree.add(
         mut t,
         parent,
-        "page_widgets",
-        kingkitblood.Kind.Col,
-        page_style(th),
-        .Fill,
-        .Fill,
+        key,
+        kingkitblood.Kind.Panel,
+        kingkitblood.Style {
+            bg: .Some(color),
+            radius: 4.0,
+            ..kingkitblood.Style.default()
+        },
+        w,
+        .Fixed(h),
     )
+}
+
+// ---------------------------------------------------------------------------
+// Pages, one builder per catalog page. Each adds its nodes to `parent`.
+// ---------------------------------------------------------------------------
+
+priv fn page_button(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
     add_label(
         mut t,
-        page,
+        parent,
         "counter",
         "Clicks: ${s.clicks}",
         body_style(th, 18.0),
         .Fill,
         .Hug,
     )
-
     let actions = kingkitblood.Tree.add(
         mut t,
-        page,
-        "widget_actions",
+        parent,
+        "button_actions",
         kingkitblood.Kind.Row,
         row_style(th, 8.0),
         .Fill,
         .Hug,
     )
-    add_button(mut t, actions, "add_one", "Add one", Msg.AddOne, false, th)
-    add_button(mut t, actions, "reset", "Reset", Msg.Reset, false, th)
+    add_button(mut t, actions, "add_one", "Add one", Option.Some(Msg.AddOne), false, th)
+    add_button(mut t, actions, "reset", "Reset", Option.Some(Msg.Reset), false, th)
+}
 
-    let toggles = kingkitblood.Tree.add(
+priv fn page_textfield(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    add_field(mut t, parent, "field_name", "Name", s.field_text, 0, th, 240.0)
+    let status: str = if s.field_text.is_empty() {
+        "Nothing typed yet"
+    } else {
+        "You typed: ${s.field_text}"
+    }
+    add_label(
         mut t,
-        page,
-        "toggles",
-        kingkitblood.Kind.Row,
-        row_style(th, 8.0),
+        parent,
+        "field_status",
+        status,
+        body_style(th, 14.0),
         .Fill,
         .Hug,
     )
-    add_toggle(mut t, toggles, "toggle_a", "Toggle A", s.checked_a, Msg.ToggleA, th)
-    add_toggle(mut t, toggles, "toggle_b", "Toggle B", s.checked_b, Msg.ToggleB, th)
+}
 
+priv fn page_checkbox(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    add_check(mut t, parent, "check_a", "Enable notifications", s.check_a, Msg.ToggleA, th)
+    add_check(mut t, parent, "check_b", "Accept terms", s.check_b, Msg.ToggleB, th)
+    let status: str = if s.check_a && s.check_b {
+        "Both boxes are checked"
+    } else if s.check_a {
+        "Notifications only"
+    } else if s.check_b {
+        "Terms only"
+    } else {
+        "Nothing is checked"
+    }
+    add_label(mut t, parent, "check_status", status, body_style(th, 14.0), .Fill, .Hug)
+}
+
+priv fn page_switch(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    add_switch(mut t, parent, "switch_a", "Wi-Fi", s.switch_a, Msg.SwitchA, th)
+    add_switch(mut t, parent, "switch_b", "Bluetooth", s.switch_b, Msg.SwitchB, th)
+    let status: str = if s.switch_a && s.switch_b {
+        "Both radios are on"
+    } else if s.switch_a {
+        "Wi-Fi is on"
+    } else if s.switch_b {
+        "Bluetooth is on"
+    } else {
+        "Both radios are off"
+    }
+    add_label(mut t, parent, "switch_status", status, body_style(th, 14.0), .Fill, .Hug)
+}
+
+priv fn page_radio(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    for i in 0..3 {
+        let key: str = "radio_${i}"
+        add_radio(
+            mut t,
+            parent,
+            key,
+            RADIO_LABELS[i].clone(),
+            s.radio == (i + 1),
+            Msg.RadioPick(i + 1),
+            th,
+        )
+    }
+    add_label(
+        mut t,
+        parent,
+        "radio_status",
+        "Chosen: ${RADIO_LABELS[s.radio - 1]}",
+        body_style(th, 14.0),
+        .Fill,
+        .Hug,
+    )
+}
+
+priv fn page_slider(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    add_slider(mut t, parent, "slider_main", SLIDER_ID, s.slider, th, 260.0)
+    let pct: u64 = (s.slider * 100.0).to_u64()
+    add_label(
+        mut t,
+        parent,
+        "slider_status",
+        "Volume: ${pct}%",
+        body_style(th, 14.0),
+        .Fill,
+        .Hug,
+    )
+}
+
+priv fn page_progress(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    add_button(
+        mut t,
+        parent,
+        "progress_add",
+        "Add one",
+        Option.Some(Msg.AddOne),
+        false,
+        th,
+    )
+    let capped: u64 = if s.clicks < 10 { s.clicks } else { 10 }
     kingkitblood.Tree.add(
         mut t,
-        page,
+        parent,
+        "progress",
+        kingkitblood.Kind.Progress { value: capped.to_f32() / 10.0 },
+        progress_style(th),
+        .Fill,
+        .Fixed(8.0),
+    )
+    add_label(
+        mut t,
+        parent,
+        "progress_status",
+        "${s.clicks}/10",
+        body_style(th, 14.0),
+        .Fill,
+        .Hug,
+    )
+}
+
+priv fn page_tabs(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    kingkitblood.Tree.add(
+        mut t,
+        parent,
         "tabs",
         kingkitblood.Kind.Tabs {
             labels: ["Overview", "Proof"],
@@ -385,22 +1506,10 @@ priv fn build_widgets(
         .Fill,
         .Hug,
     )
-
-    let capped: u64 = if s.clicks < 10 { s.clicks } else { 10 }
-    kingkitblood.Tree.add(
-        mut t,
-        page,
-        "progress",
-        kingkitblood.Kind.Progress { value: capped.to_f32() / 10.0 },
-        progress_style(th),
-        .Fill,
-        .Fixed(8.0),
-    )
-
     let card = kingkitblood.Tree.add(
         mut t,
-        page,
-        "card",
+        parent,
+        "tabs_card",
         kingkitblood.Kind.Panel,
         card_style(th),
         .Fill,
@@ -414,7 +1523,7 @@ priv fn build_widgets(
     add_label(
         mut t,
         card,
-        "card_label",
+        "tabs_card_label",
         card_text,
         body_style(th, 14.0),
         .Fill,
@@ -422,38 +1531,245 @@ priv fn build_widgets(
     )
 }
 
-priv fn build_layout(
-    mut t: kingkitblood.Tree<Msg>,
-    parent: u64,
-    th: kingkitblood.Theme,
-) {
-    let page = kingkitblood.Tree.add(
+priv fn page_select(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    add_select(
         mut t,
         parent,
-        "page_layout",
-        kingkitblood.Kind.Col,
-        page_style(th),
-        .Fill,
-        .Fill,
+        "select_region",
+        SELECT_REGIONS,
+        s.select_sel,
+        SELECT_REGION_ID,
+        Msg.SelectToggle(SELECT_REGION_ID),
+        th,
     )
-    let row = kingkitblood.Tree.add(
+    add_label(
         mut t,
-        page,
-        "layout_row",
-        kingkitblood.Kind.Row,
-        row_style(th, 12.0),
+        parent,
+        "select_status",
+        "Region: ${SELECT_REGIONS[s.select_sel]}",
+        body_style(th, 14.0),
         .Fill,
         .Hug,
     )
-    add_box(mut t, row, "box_fixed", "Fixed 120", th, .Fixed(120.0))
-    add_box(mut t, row, "box_fill_1", "Fill", th, .Fill)
-    add_box(mut t, row, "box_fill_2", "Fill", th, .Fill)
+}
+
+priv fn page_dialog(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    add_button(
+        mut t,
+        parent,
+        "dialog_open",
+        "Open dialog",
+        Option.Some(Msg.DialogOpen),
+        false,
+        th,
+    )
+    add_label(
+        mut t,
+        parent,
+        "dialog_hint",
+        "The modal floats above a scrim and closes on any dismiss.",
+        body_style(th, 13.0),
+        .Fill,
+        .Hug,
+    )
+}
+
+priv fn page_separator(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    add_label(mut t, parent, "sep_above", "Content above the line", body_style(th, 14.0), .Fill, .Hug)
+    add_separator(mut t, parent, "sep_line", th)
+    add_label(
+        mut t,
+        parent,
+        "sep_below",
+        "Content below the line",
+        body_style(th, 14.0),
+        .Fill,
+        .Hug,
+    )
+}
+
+priv fn page_menu(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    add_menubar(
+        mut t,
+        parent,
+        "menubar",
+        MENU_TITLES,
+        [Msg.MenuOpen(0), Msg.MenuOpen(1), Msg.MenuOpen(2)],
+        th,
+    )
+    let status: str = if s.menu_status == 0 {
+        "No menu action yet"
+    } else {
+        "Last action: ${MENU_ENTRIES[s.menu_status - 1]}"
+    }
+    add_label(mut t, parent, "menu_status", status, body_style(th, 14.0), .Fill, .Hug)
+}
+
+priv fn tree_rows(s: State) -> (Vec<kingkitblood.TRow>, Vec<Msg>) {
+    let rows: Vec<kingkitblood.TRow> = Vec.new<kingkitblood.TRow>()
+    let actions: Vec<Msg> = Vec.new<Msg>()
+    rows.push(kingkitblood.TRow {
+        id: 1,
+        label: "src",
+        depth: 0,
+        expandable: true,
+        expanded: s.tree_open[TREE_SRC_ID],
+    })
+    actions.push(Msg.TreeToggle(1))
+    if s.tree_open[TREE_SRC_ID] {
+        rows.push(kingkitblood.TRow {
+            id: 2,
+            label: "ui",
+            depth: 1,
+            expandable: false,
+            expanded: false,
+        })
+        actions.push(Msg.TreePick(2))
+        rows.push(kingkitblood.TRow {
+            id: 3,
+            label: "main.rs",
+            depth: 1,
+            expandable: false,
+            expanded: false,
+        })
+        actions.push(Msg.TreePick(3))
+    }
+    rows.push(kingkitblood.TRow {
+        id: 4,
+        label: "tests",
+        depth: 0,
+        expandable: true,
+        expanded: s.tree_open[TREE_TESTS_ID],
+    })
+    actions.push(Msg.TreeToggle(4))
+    if s.tree_open[TREE_TESTS_ID] {
+        rows.push(kingkitblood.TRow {
+            id: 5,
+            label: "tree.rs",
+            depth: 1,
+            expandable: false,
+            expanded: false,
+        })
+        actions.push(Msg.TreePick(5))
+    }
+    rows.push(kingkitblood.TRow {
+        id: 6,
+        label: "README.md",
+        depth: 0,
+        expandable: false,
+        expanded: false,
+    })
+    actions.push(Msg.TreePick(6))
+    (rows, actions)
+}
+
+priv fn page_tree(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    let (rows, actions) = tree_rows(s)
+    let sel: Option<u64> = if s.tree_sel == 0 {
+        Option.None
+    } else {
+        Option.Some(s.tree_sel)
+    }
+    add_tree(mut t, parent, "tree", rows, sel, actions, th)
+    let status: str = if s.tree_sel == 0 {
+        "No row selected"
+    } else {
+        "Selected row ${s.tree_sel}"
+    }
+    add_label(mut t, parent, "tree_status", status, body_style(th, 14.0), .Fill, .Hug)
+}
+
+priv fn page_toolbar(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    let bar = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        "toolbar",
+        kingkitblood.Kind.Row,
+        toolbar_style(th),
+        .Hug,
+        .Hug,
+    )
+    for i in 0..3 {
+        add_button(
+            mut t,
+            bar,
+            "tool_${i}",
+            TOOL_LABELS[i].clone(),
+            Option.Some(Msg.ToolPick(i)),
+            false,
+            th,
+        )
+    }
+    add_vertical_separator(mut t, bar, "tool_sep_1", th)
+    for i in 3..7 {
+        add_button(
+            mut t,
+            bar,
+            "tool_${i}",
+            TOOL_LABELS[i].clone(),
+            Option.Some(Msg.ToolPick(i)),
+            false,
+            th,
+        )
+    }
+    add_vertical_separator(mut t, bar, "tool_sep_2", th)
+    add_button(
+        mut t,
+        bar,
+        "tool_7",
+        TOOL_LABELS[7].clone(),
+        Option.Some(Msg.ToolPick(7)),
+        false,
+        th,
+    )
+    add_button(
+        mut t,
+        bar,
+        "tool_8",
+        TOOL_LABELS[8].clone(),
+        Option.Some(Msg.ToolPick(8)),
+        false,
+        th,
+    )
+    let status: str = if s.tool_hit == 0 {
+        "No command pressed"
+    } else {
+        "Pressed: ${TOOL_LABELS[s.tool_hit - 1]}"
+    }
+    add_label(mut t, parent, "tool_status", status, body_style(th, 14.0), .Fill, .Hug)
+}
+
+priv fn page_panels(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    let row1 = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        "panels_row1",
+        kingkitblood.Kind.Row,
+        row_style(th, 8.0),
+        .Fill,
+        .Hug,
+    )
+    colored_box(mut t, row1, "panel_a", kingkitblood.Color.srgb(0x4c, 0x7d, 0xff, 1.0), th, .Fill, 40.0)
+    colored_box(mut t, row1, "panel_b", kingkitblood.Color.srgb(0x2b, 0x5c, 0xff, 1.0), th, .Fixed(120.0), 40.0)
+    colored_box(mut t, row1, "panel_c", kingkitblood.Color.srgb(0x22, 0xc5, 0x5e, 1.0), th, .Fill, 40.0)
+
+    let row2 = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        "panels_row2",
+        kingkitblood.Kind.Row,
+        row_style(th, 8.0),
+        .Fill,
+        .Hug,
+    )
+    colored_box(mut t, row2, "panel_d", kingkitblood.Color.srgb(0xf5, 0x9e, 0x0b, 1.0), th, .Fill, 32.0)
+    colored_box(mut t, row2, "panel_e", kingkitblood.Color.srgb(0x8b, 0x5c, 0xf6, 1.0), th, .Fixed(80.0), 32.0)
 
     let nested = kingkitblood.Tree.add(
         mut t,
-        page,
-        "nested_panel",
-        kingkitblood.Kind.Panel,
+        parent,
+        "panels_nested",
+        kingkitblood.Kind.Col,
         nested_style(th),
         .Fill,
         .Hug,
@@ -461,119 +1777,833 @@ priv fn build_layout(
     add_label(
         mut t,
         nested,
-        "nested_label_1",
-        "Nested panel",
-        body_style(th, 16.0),
-        .Fill,
-        .Hug,
-    )
-    add_label(
-        mut t,
-        nested,
-        "nested_label_2",
-        "Padding 12 and gap 8 separate these labels.",
+        "panels_nested_label",
+        "A column nested inside the page column.",
         body_style(th, 14.0),
         .Fill,
         .Hug,
     )
+    colored_box(
+        mut t,
+        nested,
+        "panel_f",
+        kingkitblood.Color.srgb(0x14, 0xb8, 0xa6, 1.0),
+        th,
+        .Fill,
+        32.0,
+    )
 }
 
-priv fn build_theme(
+priv fn page_tabcontrol(
     mut t: kingkitblood.Tree<Msg>,
     parent: u64,
     s: State,
     th: kingkitblood.Theme,
 ) {
-    let page = kingkitblood.Tree.add(
+    kingkitblood.Tree.add(
         mut t,
         parent,
-        "page_theme",
-        kingkitblood.Kind.Col,
-        page_style(th),
-        .Fill,
-        .Fill,
-    )
-    let kind_text: str = if s.dark { "Theme: Dark" } else { "Theme: Light" }
-    add_label(
-        mut t,
-        page,
-        "theme_kind",
-        kind_text,
-        body_style(th, 18.0),
+        "tabcontrol",
+        kingkitblood.Kind.Tabs {
+            labels: ["First", "Second", "Third"],
+            selected: s.tab3,
+            actions: [Msg.Tab3(0), Msg.Tab3(1), Msg.Tab3(2)],
+        },
+        tabs_style(th),
         .Fill,
         .Hug,
     )
-
-    let swatches = kingkitblood.Tree.add(
+    let body: str = match s.tab3 {
+        0 => "First slot content.",
+        1 => "Second slot content.",
+        _ => "Third slot content.",
+    }
+    let card = kingkitblood.Tree.add(
         mut t,
-        page,
-        "swatches",
+        parent,
+        "tabcontrol_card",
+        kingkitblood.Kind.Panel,
+        card_style(th),
+        .Fill,
+        .Hug,
+    )
+    add_label(mut t, card, "tabcontrol_label", body, body_style(th, 14.0), .Fill, .Hug)
+}
+
+priv fn page_cards(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    let row = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        "cards_row",
         kingkitblood.Kind.Row,
         row_style(th, 12.0),
         .Fill,
         .Hug,
     )
-    let accent = kingkitblood.Tree.add(
+    let titles: [str; 3] = ["Starter", "Team", "Enterprise"]
+    let bodies: [str; 3] = [
+        "Up to 5 projects",
+        "Unlimited projects, 10 seats",
+        "SSO, audit log, priority support",
+    ]
+    for i in 0..3 {
+        let card = add_card(mut t, row, "card_${i}", titles[i].clone(), th, .Fill)
+        add_label(
+            mut t,
+            card,
+            "card_${i}_body",
+            bodies[i].clone(),
+            body_style(th, 13.0),
+            .Fill,
+            .Hug,
+        )
+    }
+}
+
+priv fn page_list(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    let actions: [Msg; 4] = [
+        Msg.ListPick(0),
+        Msg.ListPick(1),
+        Msg.ListPick(2),
+        Msg.ListPick(3),
+    ]
+    add_list(
         mut t,
-        swatches,
-        "swatch_accent",
-        kingkitblood.Kind.Panel,
-        swatch_style(th, th.accent, th.accent_text),
-        .Fill,
-        .Fixed(64.0),
+        parent,
+        "list",
+        LIST_ITEMS,
+        Option.Some(s.list_sel),
+        actions,
+        th,
+        220.0,
     )
     add_label(
         mut t,
-        accent,
-        "swatch_accent_label",
-        "Accent",
-        kingkitblood.Style {
-            fg: .Some(th.accent_text),
-            font_size: 14.0,
-            ..kingkitblood.Style.default()
-        },
-        .Hug,
+        parent,
+        "list_status",
+        "Selected: ${LIST_ITEMS[s.list_sel]}",
+        body_style(th, 14.0),
+        .Fill,
         .Hug,
     )
-    let surface = kingkitblood.Tree.add(
+}
+
+priv fn page_expander(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    let exp = add_expander(
         mut t,
-        swatches,
-        "swatch_surface",
-        kingkitblood.Kind.Panel,
-        swatch_style(th, th.surface, th.text),
+        parent,
+        "expander",
+        "Advanced settings",
+        s.expander_open,
+        Msg.ExpanderToggle,
+        th,
+    )
+    if s.expander_open {
+        add_label(
+            mut t,
+            exp,
+            "expander_body_1",
+            "These options are hidden while the section is collapsed.",
+            body_style(th, 13.0),
+            .Fill,
+            .Hug,
+        )
+        add_label(
+            mut t,
+            exp,
+            "expander_body_2",
+            "Toggle the header to show or hide them.",
+            body_style(th, 13.0),
+            .Fill,
+            .Hug,
+        )
+    }
+}
+
+priv fn page_split(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    let row = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        "split_row",
+        kingkitblood.Kind.Row,
+        row_style(th, 0.0),
         .Fill,
-        .Fixed(64.0),
+        .Fixed(160.0),
+    )
+    let left = kingkitblood.Tree.add(
+        mut t,
+        row,
+        "split_left",
+        kingkitblood.Kind.Panel,
+        box_style(th),
+        .Fixed(s.split_x),
+        .Fill,
     )
     add_label(
         mut t,
-        surface,
-        "swatch_surface_label",
-        "Surface",
+        left,
+        "split_left_label",
+        "Left pane",
         body_style(th, 14.0),
         .Hug,
         .Hug,
     )
+    add_splitter(mut t, row, "split_divider", SPLITTER_ID, th)
+    let right = kingkitblood.Tree.add(
+        mut t,
+        row,
+        "split_right",
+        kingkitblood.Kind.Panel,
+        box_style(th),
+        .Fill,
+        .Fill,
+    )
+    add_label(
+        mut t,
+        right,
+        "split_right_label",
+        "Drag the splitter to resize.",
+        body_style(th, 14.0),
+        .Hug,
+        .Hug,
+    )
+}
 
-    let toggle_label: str = if s.dark { "Dark" } else { "Light" }
+priv fn page_table(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    let header: [str; 3] = ["Plan", "Seats", "Price"]
+    let cells: [str; 9] = [
+        "Starter",
+        "3",
+        "$0",
+        "Team",
+        "25",
+        "$300",
+        "Scale",
+        "120",
+        "$4,800",
+    ]
+    add_table(mut t, parent, "table", header, cells, th)
+}
+
+priv fn page_combobox(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    add_select(
+        mut t,
+        parent,
+        "select_priority",
+        SELECT_PRIORITIES,
+        s.combo_sel,
+        SELECT_PRIORITY_ID,
+        Msg.SelectToggle(SELECT_PRIORITY_ID),
+        th,
+    )
+    add_label(
+        mut t,
+        parent,
+        "combo_status",
+        "Priority: ${SELECT_PRIORITIES[s.combo_sel]}",
+        body_style(th, 14.0),
+        .Fill,
+        .Hug,
+    )
+}
+
+priv fn page_context(
+    mut t: kingkitblood.Tree<Msg>,
+    parent: u64,
+    s: State,
+    th: kingkitblood.Theme,
+) {
     add_button(
         mut t,
-        page,
-        "theme_toggle_dark",
-        toggle_label,
-        Msg.ToggleDark,
+        parent,
+        "context_trigger",
+        "Open context menu",
+        Option.Some(Msg.ContextOpen),
         false,
+        th,
+    )
+    let status: str = if s.context_sel == 0 {
+        "No context action yet"
+    } else {
+        "Picked: ${CONTEXT_ENTRIES[s.context_sel - 1]}"
+    }
+    add_label(mut t, parent, "context_status", status, body_style(th, 14.0), .Fill, .Hug)
+}
+
+priv fn page_navigation(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    let row = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        "nav_row",
+        kingkitblood.Kind.Row,
+        row_style(th, 16.0),
+        .Fill,
+        .Fixed(180.0),
+    )
+    let actions: [Msg; 4] = [
+        Msg.NavPick(0),
+        Msg.NavPick(1),
+        Msg.NavPick(2),
+        Msg.NavPick(0),
+    ]
+    let items: [str; 4] = ["Home", "Files", "Settings", ""]
+    add_list(
+        mut t,
+        row,
+        "nav_list",
+        items,
+        Option.Some(s.nav_sel),
+        actions,
+        th,
+        160.0,
+    )
+    let pane = kingkitblood.Tree.add(
+        mut t,
+        row,
+        "nav_pane",
+        kingkitblood.Kind.Panel,
+        card_style(th),
+        .Fill,
+        .Fill,
+    )
+    let pane_text: str = match s.nav_sel {
+        0 => "Home: the welcome pane.",
+        1 => "Files: the file pane.",
+        _ => "Settings: the settings pane.",
+    }
+    add_label(
+        mut t,
+        pane,
+        "nav_pane_label",
+        pane_text,
+        body_style(th, 14.0),
+        .Fill,
+        .Hug,
+    )
+}
+
+priv fn page_datepicker(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    add_label(
+        mut t,
+        parent,
+        "month_label",
+        "December 2026",
+        body_style(th, 16.0),
+        .Fill,
+        .Hug,
+    )
+    let weekdays: [str; 7] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+    let head = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        "cal_head",
+        kingkitblood.Kind.Row,
+        row_style(th, 4.0),
+        .Fill,
+        .Hug,
+    )
+    for i in 0..7 {
+        add_label(
+            mut t,
+            head,
+            "cal_h_${i}",
+            weekdays[i].clone(),
+            body_style(th, 12.0),
+            .Fixed(36.0),
+            .Hug,
+        )
+    }
+    for r in 0..5 {
+        let row = kingkitblood.Tree.add(
+            mut t,
+            parent,
+            "cal_row_${r}",
+            kingkitblood.Kind.Row,
+            row_style(th, 4.0),
+            .Fill,
+            .Hug,
+        )
+        for c in 0..7 {
+            let cell: u64 = r * 7 + c + 1
+            let key: str = "cal_${cell}"
+            if cell <= 30 {
+                add_fixed_button(
+                    mut t,
+                    row,
+                    key,
+                    "${cell}",
+                    Option.Some(Msg.DayPick(cell)),
+                    s.day == cell,
+                    th,
+                    36.0,
+                )
+            } else {
+                add_fixed_button(mut t, row, key, "", Option.None, false, th, 36.0)
+            }
+        }
+    }
+    let status: str = if s.day == 0 {
+        "No day selected"
+    } else {
+        "Selected: December ${s.day}, 2026"
+    }
+    add_label(mut t, parent, "day_status", status, body_style(th, 14.0), .Fill, .Hug)
+}
+
+priv fn page_card(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    let card = add_card(mut t, parent, "card_main", "Enterprise", th, .Fill)
+    add_label(
+        mut t,
+        card,
+        "card_main_body",
+        "SSO, audit log, priority support.",
+        body_style(th, 13.0),
+        .Fill,
+        .Hug,
+    )
+}
+
+priv fn page_richtext(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    add_label(
+        mut t,
+        parent,
+        "rt_title",
+        "Rich text runs",
+        body_style(th, 20.0),
+        .Fill,
+        .Hug,
+    )
+    add_label(
+        mut t,
+        parent,
+        "rt_body",
+        "Body text at the standard size, with normal ink.",
+        body_style(th, 14.0),
+        .Fill,
+        .Hug,
+    )
+    add_label(
+        mut t,
+        parent,
+        "rt_muted",
+        "Muted captions sit below the body in a quieter ink.",
+        body_style(th, 12.0),
+        .Fill,
+        .Hug,
+    )
+    add_label(
+        mut t,
+        parent,
+        "rt_accent",
+        "Accent ink marks the important line.",
+        kingkitblood.Style {
+            fg: .Some(th.accent),
+            font_size: 14.0,
+            ..kingkitblood.Style.default()
+        },
+        .Fill,
+        .Hug,
+    )
+}
+
+priv fn page_dock(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    let outer = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        "dock_outer",
+        kingkitblood.Kind.Col,
+        row_style(th, 8.0),
+        .Fill,
+        .Fixed(180.0),
+    )
+    colored_box(
+        mut t,
+        outer,
+        "dock_top",
+        kingkitblood.Color.srgb(0x2b, 0x5c, 0xff, 1.0),
+        th,
+        .Fill,
+        36.0,
+    )
+    let body = kingkitblood.Tree.add(
+        mut t,
+        outer,
+        "dock_body",
+        kingkitblood.Kind.Row,
+        row_style(th, 8.0),
+        .Fill,
+        .Fill,
+    )
+    colored_box(
+        mut t,
+        body,
+        "dock_left",
+        kingkitblood.Color.srgb(0x22, 0xc5, 0x5e, 1.0),
+        th,
+        .Fixed(80.0),
+        0.0,
+    )
+    colored_box(
+        mut t,
+        body,
+        "dock_fill",
+        kingkitblood.Color.srgb(0xf5, 0x9e, 0x0b, 1.0),
+        th,
+        .Fill,
+        0.0,
+    )
+}
+
+priv fn page_stackpanel(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    let stack = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        "stack",
+        kingkitblood.Kind.Col,
+        row_style(th, 8.0),
+        .Fill,
+        .Hug,
+    )
+    colored_box(
+        mut t,
+        stack,
+        "stack_a",
+        kingkitblood.Color.srgb(0xef, 0x44, 0x44, 1.0),
+        th,
+        .Fill,
+        28.0,
+    )
+    colored_box(
+        mut t,
+        stack,
+        "stack_b",
+        kingkitblood.Color.srgb(0x22, 0xc5, 0x5e, 1.0),
+        th,
+        .Fill,
+        28.0,
+    )
+    colored_box(
+        mut t,
+        stack,
+        "stack_c",
+        kingkitblood.Color.srgb(0x0e, 0xa5, 0xe9, 1.0),
+        th,
+        .Fill,
+        28.0,
+    )
+}
+
+priv fn page_groupbox(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    let group = add_card(mut t, parent, "group", "Group box", th, .Fill)
+    add_label(
+        mut t,
+        group,
+        "group_label_1",
+        "The frame titles its content.",
+        body_style(th, 14.0),
+        .Fill,
+        .Hug,
+    )
+    add_check(
+        mut t,
+        group,
+        "group_check",
+        "A control inside the group",
+        s.check_a,
+        Msg.ToggleA,
         th,
     )
 }
 
-/// Builds the gallery widget tree for `s` with theme-aware styles and unique keys.
+priv fn page_border(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    let bordered = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        "border_box",
+        kingkitblood.Kind.Panel,
+        kingkitblood.Style {
+            bg: .Some(th.bg),
+            fg: .Some(th.text),
+            border: .Some(th.accent),
+            border_w: 2.0,
+            pad: kingkitblood.Insets.all(16.0),
+            radius: 6.0,
+            ..kingkitblood.Style.default()
+        },
+        .Fill,
+        .Hug,
+    )
+    add_label(
+        mut t,
+        bordered,
+        "border_label",
+        "A 2 px accent border wraps this panel.",
+        body_style(th, 14.0),
+        .Hug,
+        .Hug,
+    )
+}
+
+priv fn page_viewbox(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    let scaled = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        "viewbox_panel",
+        kingkitblood.Kind.Panel,
+        card_style(th),
+        .Fixed(200.0),
+        .Fixed(120.0),
+    )
+    add_label(
+        mut t,
+        scaled,
+        "viewbox_label",
+        "Fixed-size content",
+        body_style(th, 14.0),
+        .Hug,
+        .Hug,
+    )
+}
+
+priv fn page_flyout(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    add_button(
+        mut t,
+        parent,
+        "flyout_trigger",
+        "Open flyout",
+        Option.Some(Msg.PopoverToggle),
+        false,
+        th,
+    )
+    add_label(
+        mut t,
+        parent,
+        "flyout_hint",
+        "The popover anchors below its trigger button.",
+        body_style(th, 13.0),
+        .Fill,
+        .Hug,
+    )
+}
+
+priv fn page_refresh(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    add_button(
+        mut t,
+        parent,
+        "refresh_btn",
+        "Refresh",
+        Option.Some(Msg.Refresh),
+        false,
+        th,
+    )
+    let status: str = if s.refreshed {
+        "Refreshed"
+    } else {
+        "Idle"
+    }
+    add_label(mut t, parent, "refresh_status", status, body_style(th, 14.0), .Fill, .Hug)
+}
+
+priv fn page_treedatagrid(
+    mut t: kingkitblood.Tree<Msg>,
+    parent: u64,
+    s: State,
+    th: kingkitblood.Theme,
+) {
+    let rows: Vec<kingkitblood.TRow> = Vec.new<kingkitblood.TRow>()
+    let actions: Vec<Msg> = Vec.new<Msg>()
+    rows.push(kingkitblood.TRow {
+        id: 1,
+        label: "src · Folder · —",
+        depth: 0,
+        expandable: true,
+        expanded: s.tree_open[TREE_SRC_ID],
+    })
+    actions.push(Msg.TreeToggle(1))
+    if s.tree_open[TREE_SRC_ID] {
+        rows.push(kingkitblood.TRow {
+            id: 2,
+            label: "ui · Rust · 4 KB",
+            depth: 1,
+            expandable: false,
+            expanded: false,
+        })
+        actions.push(Msg.TreePick(2))
+        rows.push(kingkitblood.TRow {
+            id: 3,
+            label: "main.rs · Rust · 8 KB",
+            depth: 1,
+            expandable: false,
+            expanded: false,
+        })
+        actions.push(Msg.TreePick(3))
+    }
+    rows.push(kingkitblood.TRow {
+        id: 4,
+        label: "tests · Folder · —",
+        depth: 0,
+        expandable: true,
+        expanded: s.tree_open[TREE_TESTS_ID],
+    })
+    actions.push(Msg.TreeToggle(4))
+    if s.tree_open[TREE_TESTS_ID] {
+        rows.push(kingkitblood.TRow {
+            id: 5,
+            label: "tree.rs · Rust · 6 KB",
+            depth: 1,
+            expandable: false,
+            expanded: false,
+        })
+        actions.push(Msg.TreePick(5))
+    }
+    rows.push(kingkitblood.TRow {
+        id: 6,
+        label: "README.md · Markdown · 2 KB",
+        depth: 0,
+        expandable: false,
+        expanded: false,
+    })
+    actions.push(Msg.TreePick(6))
+    let sel: Option<u64> = if s.tree_sel == 0 {
+        Option.None
+    } else {
+        Option.Some(s.tree_sel)
+    }
+    add_tree(mut t, parent, "grid_tree", rows, sel, actions, th)
+}
+
+priv fn page_markdown(mut t: kingkitblood.Tree<Msg>, parent: u64, s: State, th: kingkitblood.Theme) {
+    add_label(
+        mut t,
+        parent,
+        "md_title",
+        "KingKitBlood Gallery",
+        body_style(th, 22.0),
+        .Fill,
+        .Hug,
+    )
+    add_label(
+        mut t,
+        parent,
+        "md_para",
+        "A read-only markdown preview: headings, paragraphs and lists render as styled text.",
+        body_style(th, 14.0),
+        .Fill,
+        .Hug,
+    )
+    add_label(
+        mut t,
+        parent,
+        "md_list_1",
+        "•  Deterministic two-pass layout",
+        body_style(th, 14.0),
+        .Fill,
+        .Hug,
+    )
+    add_label(
+        mut t,
+        parent,
+        "md_list_2",
+        "•  Display list in paint order",
+        body_style(th, 14.0),
+        .Fill,
+        .Hug,
+    )
+    add_label(
+        mut t,
+        parent,
+        "md_list_3",
+        "•  Hit testing with per-slot targets",
+        body_style(th, 14.0),
+        .Fill,
+        .Hug,
+    )
+    let code = kingkitblood.Tree.add(
+        mut t,
+        parent,
+        "md_code",
+        kingkitblood.Kind.Panel,
+        kingkitblood.Style {
+            bg: .Some(th.bg),
+            fg: .Some(th.text),
+            border: .Some(th.border),
+            border_w: 1.0,
+            pad: kingkitblood.Insets.all(10.0),
+            radius: 4.0,
+            ..kingkitblood.Style.default()
+        },
+        .Fill,
+        .Hug,
+    )
+    add_label(
+        mut t,
+        code,
+        "md_code_label",
+        "blood check && blood test --engine vm",
+        body_style(th, 13.0),
+        .Hug,
+        .Hug,
+    )
+}
+
+priv fn build_page(
+    mut t: kingkitblood.Tree<Msg>,
+    parent: u64,
+    s: State,
+    th: kingkitblood.Theme,
+    page: u64,
+) {
+    match page {
+        0 => page_button(mut t, parent, s, th),
+        1 => page_textfield(mut t, parent, s, th),
+        2 => page_checkbox(mut t, parent, s, th),
+        3 => page_switch(mut t, parent, s, th),
+        4 => page_radio(mut t, parent, s, th),
+        5 => page_slider(mut t, parent, s, th),
+        6 => page_progress(mut t, parent, s, th),
+        7 => page_tabs(mut t, parent, s, th),
+        8 => page_select(mut t, parent, s, th),
+        9 => page_dialog(mut t, parent, s, th),
+        10 => page_separator(mut t, parent, s, th),
+        11 => page_menu(mut t, parent, s, th),
+        12 => page_tree(mut t, parent, s, th),
+        13 => page_toolbar(mut t, parent, s, th),
+        14 => page_panels(mut t, parent, s, th),
+        15 => page_tabcontrol(mut t, parent, s, th),
+        16 => page_cards(mut t, parent, s, th),
+        17 => page_list(mut t, parent, s, th),
+        18 => page_expander(mut t, parent, s, th),
+        19 => page_split(mut t, parent, s, th),
+        20 => page_table(mut t, parent, s, th),
+        21 => page_combobox(mut t, parent, s, th),
+        22 => page_context(mut t, parent, s, th),
+        23 => page_navigation(mut t, parent, s, th),
+        24 => page_datepicker(mut t, parent, s, th),
+        25 => page_card(mut t, parent, s, th),
+        26 => page_richtext(mut t, parent, s, th),
+        27 => page_dock(mut t, parent, s, th),
+        28 => page_stackpanel(mut t, parent, s, th),
+        29 => page_groupbox(mut t, parent, s, th),
+        30 => page_border(mut t, parent, s, th),
+        31 => page_viewbox(mut t, parent, s, th),
+        32 => page_flyout(mut t, parent, s, th),
+        33 => page_refresh(mut t, parent, s, th),
+        34 => page_treedatagrid(mut t, parent, s, th),
+        _ => page_markdown(mut t, parent, s, th),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Shell.
+// ---------------------------------------------------------------------------
+
+/// Builds the gallery widget tree for `s` with theme-aware styles and unique
+/// keys: header bar, catalog sidebar space, gutter and the content stage.
 pub fn build_tree(s: State) -> kingkitblood.Tree<Msg> {
     let th = kingkitblood.Theme.of(if s.dark { .Dark } else { .Light })
     let root_style = kingkitblood.Style {
-        bg: .Some(th.surface),
+        bg: .Some(th.bg),
         fg: .Some(th.text),
-        pad: kingkitblood.Insets.all(16.0),
-        gap: 16.0,
         ..kingkitblood.Style.default()
     }
     let t: kingkitblood.Tree<Msg> = kingkitblood.Tree.new(
@@ -582,10 +2612,150 @@ pub fn build_tree(s: State) -> kingkitblood.Tree<Msg> {
         root_style,
     )
 
-    let top = kingkitblood.Tree.add(
+    // Header bar: title, count, spacer, filter field, theme segment.
+    let header_style = kingkitblood.Style {
+        bg: .Some(th.surface),
+        fg: .Some(th.text),
+        pad: kingkitblood.Insets.xy(16.0, 12.0),
+        gap: 10.0,
+        ..kingkitblood.Style.default()
+    }
+    let header = kingkitblood.Tree.add(
         mut t,
         0,
-        "top",
+        "header",
+        kingkitblood.Kind.Row,
+        header_style,
+        .Fill,
+        .Fixed(HEADER_H),
+    )
+    add_label(
+        mut t,
+        header,
+        "title",
+        "Widgets",
+        body_style(th, 18.0),
+        .Hug,
+        .Fixed(32.0),
+    )
+    add_label(
+        mut t,
+        header,
+        "count",
+        "${PAGE_COUNT} widgets · 2 themes",
+        kingkitblood.Style {
+            fg: .Some(th.muted),
+            font_size: 13.0,
+            ..kingkitblood.Style.default()
+        },
+        .Hug,
+        .Fixed(32.0),
+    )
+    let spacer = kingkitblood.Tree.add(
+        mut t,
+        header,
+        "header_spacer",
+        kingkitblood.Kind.Spacer,
+        kingkitblood.Style.default(),
+        .Fill,
+        .Fixed(1.0),
+    )
+    let _ = spacer
+    add_field(
+        mut t,
+        header,
+        "field_filter",
+        "Filter widgets",
+        s.filter,
+        1,
+        th,
+        220.0,
+    )
+    add_button(
+        mut t,
+        header,
+        "theme_light",
+        "Light",
+        Option.Some(Msg.SetDark(false)),
+        !s.dark,
+        th,
+    )
+    add_button(
+        mut t,
+        header,
+        "theme_dark",
+        "Dark",
+        Option.Some(Msg.SetDark(true)),
+        s.dark,
+        th,
+    )
+
+    // Hairline under the header.
+    kingkitblood.Tree.add(
+        mut t,
+        0,
+        "header_rule",
+        kingkitblood.Kind.Separator { vertical: false },
+        separator_style(th),
+        .Fill,
+        .Fixed(1.0),
+    )
+
+    // Body: sidebar space, gutter, content stage.
+    let body = kingkitblood.Tree.add(
+        mut t,
+        0,
+        "body",
+        kingkitblood.Kind.Row,
+        kingkitblood.Style {
+            pad: kingkitblood.Insets.xy(BODY_PAD_X, BODY_PAD_Y),
+            ..kingkitblood.Style.default()
+        },
+        .Fill,
+        .Fill,
+    )
+    kingkitblood.Tree.add(
+        mut t,
+        body,
+        "sidebar_space",
+        kingkitblood.Kind.Panel,
+        kingkitblood.Style.default(),
+        .Fixed(SIDEBAR_W),
+        .Fill,
+    )
+    kingkitblood.Tree.add(
+        mut t,
+        body,
+        "gutter",
+        kingkitblood.Kind.Panel,
+        kingkitblood.Style.default(),
+        .Fixed(GUTTER_W),
+        .Fill,
+    )
+    let content = kingkitblood.Tree.add(
+        mut t,
+        body,
+        "content",
+        kingkitblood.Kind.Col,
+        kingkitblood.Style {
+            bg: .Some(th.surface),
+            fg: .Some(th.text),
+            border: .Some(th.border),
+            border_w: 1.0,
+            pad: kingkitblood.Insets.xy(20.0, 16.0),
+            gap: 10.0,
+            radius: 8.0,
+            ..kingkitblood.Style.default()
+        },
+        .Fill,
+        .Fill,
+    )
+
+    // Heading: page title, spacer, stage tag.
+    let heading = kingkitblood.Tree.add(
+        mut t,
+        content,
+        "heading",
         kingkitblood.Kind.Row,
         row_style(th, 8.0),
         .Fill,
@@ -593,24 +2763,55 @@ pub fn build_tree(s: State) -> kingkitblood.Tree<Msg> {
     )
     add_label(
         mut t,
-        top,
-        "title",
-        "KingKitBlood",
-        body_style(th, 24.0),
+        heading,
+        "page_title",
+        PAGES[s.page].clone(),
+        body_style(th, 20.0),
         .Hug,
         .Hug,
     )
-    add_button(mut t, top, "nav_widgets", "Widgets", Msg.Go(Page.Widgets), s.page == Page.Widgets, th)
-    add_button(mut t, top, "nav_layout", "Layout", Msg.Go(Page.Layout), s.page == Page.Layout, th)
-    add_button(mut t, top, "nav_theme", "Theme", Msg.Go(Page.Theme), s.page == Page.Theme, th)
-    let dark_label: str = if s.dark { "Dark" } else { "Light" }
-    add_button(mut t, top, "toggle_dark", dark_label, Msg.ToggleDark, false, th)
+    let hspacer = kingkitblood.Tree.add(
+        mut t,
+        heading,
+        "heading_spacer",
+        kingkitblood.Kind.Spacer,
+        kingkitblood.Style.default(),
+        .Fill,
+        .Fixed(1.0),
+    )
+    let _ = hspacer
+    let tag: str = if s.dark { "DARK" } else { "LIGHT" }
+    add_label(
+        mut t,
+        heading,
+        "stage_tag",
+        tag,
+        kingkitblood.Style {
+            fg: .Some(th.muted),
+            font_size: 11.0,
+            ..kingkitblood.Style.default()
+        },
+        .Hug,
+        .Hug,
+    )
 
-    match s.page {
-        .Widgets => build_widgets(mut t, 0, s, th),
-        .Layout => build_layout(mut t, 0, th),
-        .Theme => build_theme(mut t, 0, s, th),
-    }
+    // Caption under the heading.
+    add_label(
+        mut t,
+        content,
+        "caption",
+        CAPTIONS[s.page].clone(),
+        kingkitblood.Style {
+            fg: .Some(th.muted),
+            font_size: 13.0,
+            ..kingkitblood.Style.default()
+        },
+        .Fill,
+        .Hug,
+    )
+
+    // The page itself.
+    build_page(mut t, content, s, th, s.page)
 
     t
 }

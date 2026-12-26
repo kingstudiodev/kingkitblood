@@ -80,6 +80,8 @@ pub struct Style {
     pub radius: f32,
     pub font_size: f32,
     pub hover_bg: Option<Color>,
+    /// Highlight painted behind a selected `List`/`Tree` row.
+    pub selected_bg: Option<Color>,
 }
 
 /// No colors, zero metrics, and the base 16 px font size.
@@ -94,5 +96,6 @@ pub fn Style.default() -> Style {
         radius: 0.0,
         font_size: 16.0,
         hover_bg: .None,
+        selected_bg: .None,
     }
 }

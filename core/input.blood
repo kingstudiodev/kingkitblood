@@ -1,11 +1,30 @@
 /// Hit-testing and click dispatch over a laid-out widget tree.
 namespace kingkitblood
 
-/// The interactive node targeted by a pointer position, plus the tab slot for `Tabs`.
+/// The interactive node targeted by a pointer position, plus the slot for
+/// horizontal regions (`Tabs`, `MenuBar`) and the row for vertical ones
+/// (`List`, `Tree`).
 @derive(Copy, Eq, Show)
 pub struct Hit {
     pub node: u64,
     pub tab: Option<u64>,
+    pub row: Option<u64>,
+}
+
+/// Vertical row index under `y` inside `inner`, clamped to `0..=n-1`.
+priv fn row_at(inner: Rect, y: f32, n: u64) -> u64 {
+    if n == 0 {
+        return 0u64
+    }
+    let raw = ((y - inner.y) / LIST_ROW_H).floor()
+    let max_row = (n - 1u64).to_f32()
+    if raw < 0.0 {
+        0u64
+    } else if raw > max_row {
+        n - 1u64
+    } else {
+        raw.to_u64()
+    }
 }
 
 priv fn hit_node<M>(t: Tree<M>, idx: u64, x: f32, y: f32) -> Option<Hit> {
@@ -25,11 +44,31 @@ priv fn hit_node<M>(t: Tree<M>, idx: u64, x: f32, y: f32) -> Option<Hit> {
     }
     match node.kind {
         .Button { action, .. } => match action {
-            .Some(_) => Option.Some(Hit { node: idx, tab: Option.None }),
+            .Some(_) => Option.Some(Hit { node: idx, tab: Option.None, row: Option.None }),
             .None => Option.None,
         },
         .Toggle { action, .. } => match action {
-            .Some(_) => Option.Some(Hit { node: idx, tab: Option.None }),
+            .Some(_) => Option.Some(Hit { node: idx, tab: Option.None, row: Option.None }),
+            .None => Option.None,
+        },
+        .Checkbox { action, .. } => match action {
+            .Some(_) => Option.Some(Hit { node: idx, tab: Option.None, row: Option.None }),
+            .None => Option.None,
+        },
+        .Switch { action, .. } => match action {
+            .Some(_) => Option.Some(Hit { node: idx, tab: Option.None, row: Option.None }),
+            .None => Option.None,
+        },
+        .Radio { action, .. } => match action {
+            .Some(_) => Option.Some(Hit { node: idx, tab: Option.None, row: Option.None }),
+            .None => Option.None,
+        },
+        .Select { action, .. } => match action {
+            .Some(_) => Option.Some(Hit { node: idx, tab: Option.None, row: Option.None }),
+            .None => Option.None,
+        },
+        .Expander { action, .. } => match action {
+            .Some(_) => Option.Some(Hit { node: idx, tab: Option.None, row: Option.None }),
             .None => Option.None,
         },
         .Tabs { labels, actions, .. } => {
@@ -57,6 +96,63 @@ priv fn hit_node<M>(t: Tree<M>, idx: u64, x: f32, y: f32) -> Option<Hit> {
             Option.Some(Hit {
                 node: idx,
                 tab: Option.Some(clamped.to_u64()),
+                row: Option.None,
+            })
+        },
+        .MenuBar { titles, actions, .. } => {
+            let count = titles.len()
+            if count == 0 || actions.len() == 0 {
+                return Option.None
+            }
+            let inner = node.bounds.inset(node.style.pad)
+            if !inner.contains(x, y) {
+                return Option.None
+            }
+            let fs = node.style.font_size
+            let slot_x = inner.x
+            let hit_slot: u64 = count - 1u64
+            for i in 0..count {
+                let slot_w = text_width(titles[i], fs) + 24.0
+                if x < slot_x + slot_w || i + 1 == count {
+                    hit_slot = i
+                    break
+                }
+                slot_x += slot_w
+            }
+            Option.Some(Hit {
+                node: idx,
+                tab: Option.Some(hit_slot),
+                row: Option.None,
+            })
+        },
+        .List { items, actions, .. } => {
+            let count = items.len()
+            if count == 0 || actions.len() == 0 {
+                return Option.None
+            }
+            let inner = node.bounds.inset(node.style.pad)
+            if !inner.contains(x, y) {
+                return Option.None
+            }
+            Option.Some(Hit {
+                node: idx,
+                tab: Option.None,
+                row: Option.Some(row_at(inner, y, count)),
+            })
+        },
+        .Tree { rows, actions, .. } => {
+            let count = rows.len()
+            if count == 0 || actions.len() == 0 {
+                return Option.None
+            }
+            let inner = node.bounds.inset(node.style.pad)
+            if !inner.contains(x, y) {
+                return Option.None
+            }
+            Option.Some(Hit {
+                node: idx,
+                tab: Option.None,
+                row: Option.Some(row_at(inner, y, count)),
             })
         },
         _ => Option.None,
@@ -75,7 +171,7 @@ pub fn hit_test<M>(t: Tree<M>, x: f32, y: f32) -> Option<Hit> {
 }
 
 /// Dispatches a click at `(x, y)` to the action of the interactive node under it.
-pub fn click<M: Copy>(t: Tree<M>, x: f32, y: f32) -> Option<M> {
+pub fn click<M: std.Clone>(t: Tree<M>, x: f32, y: f32) -> Option<M> {
     match hit_test(t, x, y) {
         .Some(hit) => match t.nodes[hit.node].kind {
             .Button { action, .. } => match action {
@@ -86,10 +182,60 @@ pub fn click<M: Copy>(t: Tree<M>, x: f32, y: f32) -> Option<M> {
                 .Some(msg) => Option.Some(msg.clone()),
                 .None => Option.None,
             },
+            .Checkbox { action, .. } => match action {
+                .Some(msg) => Option.Some(msg.clone()),
+                .None => Option.None,
+            },
+            .Switch { action, .. } => match action {
+                .Some(msg) => Option.Some(msg.clone()),
+                .None => Option.None,
+            },
+            .Radio { action, .. } => match action {
+                .Some(msg) => Option.Some(msg.clone()),
+                .None => Option.None,
+            },
+            .Select { action, .. } => match action {
+                .Some(msg) => Option.Some(msg.clone()),
+                .None => Option.None,
+            },
+            .Expander { action, .. } => match action {
+                .Some(msg) => Option.Some(msg.clone()),
+                .None => Option.None,
+            },
             .Tabs { actions, .. } => match hit.tab {
                 .Some(tab) => {
                     if tab < actions.len() {
                         Option.Some(actions[tab].clone())
+                    } else {
+                        Option.None
+                    }
+                },
+                .None => Option.None,
+            },
+            .MenuBar { actions, .. } => match hit.tab {
+                .Some(tab) => {
+                    if tab < actions.len() {
+                        Option.Some(actions[tab].clone())
+                    } else {
+                        Option.None
+                    }
+                },
+                .None => Option.None,
+            },
+            .List { actions, .. } => match hit.row {
+                .Some(row) => {
+                    if row < actions.len() {
+                        Option.Some(actions[row].clone())
+                    } else {
+                        Option.None
+                    }
+                },
+                .None => Option.None,
+            },
+            .Tree { actions, .. } => match hit.row {
+                .Some(row) => {
+                    if row < actions.len() {
+                        Option.Some(actions[row].clone())
                     } else {
                         Option.None
                     }

@@ -23,6 +23,32 @@ priv fn padded(w: f32, h: f32, pad: Insets) -> Size {
     Size.new(nonneg(w + pad.left + pad.right), nonneg(h + pad.top + pad.bottom))
 }
 
+/// Row height for `List` and `Tree` rows.
+pub const LIST_ROW_H: f32 = 24.0
+
+/// Header height reserved by `Card` titles and `Expander` headers.
+pub const CARD_TITLE_H: f32 = 26.0
+
+/// Header height of an `Expander`.
+pub const EXPANDER_HEADER_H: f32 = 32.0
+
+/// Height of a `Table` header row.
+pub const TABLE_HEADER_H: f32 = 32.0
+
+priv fn vertical_metrics<M>(t: Tree<M>, idx: u64, style: Style) -> (f32, f32, f32) {
+    let n = t.nodes[idx].children.len()
+    let max_w = 0.0
+    let sum_h = 0.0
+    for i in 0..n {
+        let child = t.nodes[idx].children[i]
+        let size = contribution(t, child)
+        if size.w > max_w { max_w = size.w }
+        sum_h += size.h
+    }
+    let gap = if n > 1 { style.gap * (n - 1).to_f32() } else { 0.0 }
+    (max_w, sum_h + gap, n.to_f32())
+}
+
 /// Natural outer size of a node when both axes hug their content.
 priv fn measure<M>(t: Tree<M>, idx: u64) -> Size {
     let style = t.nodes[idx].style
@@ -30,17 +56,8 @@ priv fn measure<M>(t: Tree<M>, idx: u64) -> Size {
     let fs = style.font_size
     match t.nodes[idx].kind {
         .Panel | .Col => {
-            let n = t.nodes[idx].children.len()
-            let max_w = 0.0
-            let sum_h = 0.0
-            for i in 0..n {
-                let child = t.nodes[idx].children[i]
-                let size = contribution(t, child)
-                if size.w > max_w { max_w = size.w }
-                sum_h += size.h
-            }
-            let gap = if n > 1 { style.gap * (n - 1).to_f32() } else { 0.0 }
-            padded(max_w, sum_h + gap, pad)
+            let (max_w, sum_h, _) = vertical_metrics(t, idx, style)
+            padded(max_w, sum_h, pad)
         },
         .Row => {
             let n = t.nodes[idx].children.len()
@@ -58,8 +75,56 @@ priv fn measure<M>(t: Tree<M>, idx: u64) -> Size {
         .Label { text } => padded(text_width(text, fs), text_height(fs), pad),
         .Button { text, .. } => padded(text_width(text, fs), text_height(fs), pad),
         .Toggle { text, .. } => padded(text_width(text, fs), text_height(fs), pad),
+        .Checkbox { text, .. } => padded(text_width(text, fs) + 22.0, text_height(fs), pad),
+        .Switch { text, .. } => padded(text_width(text, fs) + 44.0, text_height(fs), pad),
+        .Radio { text, .. } => padded(text_width(text, fs) + 24.0, text_height(fs), pad),
         .Progress { .. } => padded(0.0, 6.0, pad),
         .Spacer => padded(0.0, 0.0, pad),
+        .Separator { vertical } => {
+            if vertical {
+                padded(9.0, 0.0, pad)
+            } else {
+                padded(0.0, 1.0, pad)
+            }
+        },
+        .Slider { .. } => padded(160.0, 20.0, pad),
+        .TextField { .. } => padded(220.0, 34.0, pad),
+        .Select { options, selected, .. } => {
+            let label: str = if selected < options.len() { options[selected].clone() } else { "" }
+            padded(text_width(label, fs) + 34.0, text_height(fs) + 10.0, pad)
+        },
+        .List { items, .. } => {
+            let n = items.len()
+            let max_w = 0.0
+            for item in items {
+                let w = text_width(item, fs) + 24.0
+                if w > max_w { max_w = w }
+            }
+            padded(max_w, n.to_f32() * LIST_ROW_H, pad)
+        },
+        .Tree { rows, .. } => {
+            let n = rows.len()
+            let max_w = 0.0
+            for row in rows {
+                let w = row.depth.to_f32() * 16.0 + text_width(row.label, fs) + 32.0
+                if w > max_w { max_w = w }
+            }
+            padded(max_w, n.to_f32() * LIST_ROW_H, pad)
+        },
+        .Table { header, cols, cells } => {
+            let nrows = if cols == 0 { 0 } else { cells.len() / cols }
+            let max_w = 0.0
+            for cell in cells {
+                let w = text_width(cell, fs) + 24.0
+                if w > max_w { max_w = w }
+            }
+            for h in header {
+                let w = text_width(h, fs) + 24.0
+                if w > max_w { max_w = w }
+            }
+            let w = if max_w < 200.0 { 200.0 } else { max_w }
+            padded(w, TABLE_HEADER_H + nrows.to_f32() * LIST_ROW_H, pad)
+        },
         .Tabs { labels, .. } => {
             let n = labels.len()
             if n == 0 {
@@ -73,6 +138,29 @@ priv fn measure<M>(t: Tree<M>, idx: u64) -> Size {
                 padded(sum_w + gap, text_height(fs), pad)
             }
         },
+        .MenuBar { titles, .. } => {
+            let n = titles.len()
+            if n == 0 {
+                padded(0.0, 0.0, pad)
+            } else {
+                let sum_w = 0.0
+                for title in titles {
+                    sum_w += text_width(title, fs) + 24.0
+                }
+                padded(sum_w, text_height(fs) + 10.0, pad)
+            }
+        },
+        .Card { .. } => {
+            let (max_w, sum_h, n) = vertical_metrics(t, idx, style)
+            let head = if n > 0.0 { style.gap } else { 0.0 }
+            padded(max_w, CARD_TITLE_H + head + sum_h, pad)
+        },
+        .Expander { expanded, .. } => {
+            let (max_w, sum_h, n) = vertical_metrics(t, idx, style)
+            let body = if expanded && n > 0.0 { sum_h + style.gap } else { 0.0 }
+            padded(max_w, EXPANDER_HEADER_H + body, pad)
+        },
+        .Splitter { .. } => padded(5.0, 0.0, pad),
     }
 }
 
@@ -108,17 +196,18 @@ priv fn arrange<M>(mut t: Tree<M>, idx: u64, rect: Rect) {
     t.nodes[idx].bounds = Rect.new(rect.x, rect.y, w, h)
     let style = t.nodes[idx].style
     let inner = Rect.new(rect.x, rect.y, w, h).inset(style.pad)
-    let direction: u8 = match t.nodes[idx].kind {
-        .Panel | .Col => 1,
-        .Row => 2,
-        _ => 0,
-    }
-    if direction == 1 {
-        arrange_vertical(mut t, idx, inner, style.gap)
-    } else if direction == 2 {
-        arrange_horizontal(mut t, idx, inner, style.gap)
-    } else {
-        // Leaf bounds already include padding; content is positioned inside it by display.
+    match t.nodes[idx].kind {
+        .Panel | .Col => arrange_vertical(mut t, idx, inner, style.gap),
+        .Row => arrange_horizontal(mut t, idx, inner, style.gap),
+        .Card => {
+            let body = Rect.new(inner.x, inner.y + CARD_TITLE_H, inner.w, nonneg(inner.h - CARD_TITLE_H))
+            arrange_vertical(mut t, idx, body, style.gap)
+        },
+        .Expander => {
+            let body = Rect.new(inner.x, inner.y + EXPANDER_HEADER_H, inner.w, nonneg(inner.h - EXPANDER_HEADER_H))
+            arrange_vertical(mut t, idx, body, style.gap)
+        },
+        _ => (),
     }
 }
 

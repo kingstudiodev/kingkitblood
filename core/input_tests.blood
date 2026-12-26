@@ -7,6 +7,8 @@ priv enum InputMsg {
     Other,
     Tab(u64),
     Toggle,
+    Row(u64),
+    Slot(u64),
 }
 
 priv fn input_button_tree(action: Option<InputMsg>, bounds: Rect) -> Tree<InputMsg> {
@@ -400,4 +402,111 @@ test "Runtime.set_tree replaces tree, bounds and display and clears hover" {
     }
     assert r.click(20.0, 20.0).is_none()
     assert r.pointer_move(20.0, 20.0).is_none()
+}
+
+priv fn single_widget_tree(kind: Kind<InputMsg>, bounds: Rect) -> Tree<InputMsg> {
+    let t: Tree<InputMsg> = Tree.new("w", kind, Style.default())
+    t.nodes[0].bounds = bounds
+    t
+}
+
+priv fn list_tree(move items: Vec<str>, move actions: Vec<InputMsg>, bounds: Rect) -> Tree<InputMsg> {
+    let style = Style { pad: Insets.xy(4.0, 4.0), ..Style.default() }
+    let t: Tree<InputMsg> = Tree.new("w", Kind.List { items, selected: Option.None, actions }, style)
+    t.nodes[0].bounds = bounds
+    t
+}
+
+test "Checkbox, Switch, Radio, Select and Expander hit their whole node" {
+    let bounds = Rect.new(10.0, 10.0, 80.0, 30.0)
+    let checks: Vec<(Kind<InputMsg>, InputMsg)> = [
+        (Kind.Checkbox { text: "A", checked: false, action: Option.Some(InputMsg.Toggle) }, InputMsg.Toggle),
+        (Kind.Switch { text: "A", checked: false, action: Option.Some(InputMsg.Toggle) }, InputMsg.Toggle),
+        (Kind.Radio { text: "A", checked: false, action: Option.Some(InputMsg.Toggle) }, InputMsg.Toggle),
+        (
+            Kind.Select { options: [], selected: 0u64, id: 1u64, action: Option.Some(InputMsg.Other) },
+            InputMsg.Other,
+        ),
+        (
+            Kind.Expander { title: "E", expanded: false, action: Option.Some(InputMsg.Go) },
+            InputMsg.Go,
+        ),
+    ]
+    for entry in checks {
+        let (kind, want) = entry
+        let t = single_widget_tree(kind, bounds)
+        let hit = hit_test(t, 50.0, 25.0)
+        match hit {
+            .Some(h) => assert h.node == 0u64,
+            .None => assert false,
+        }
+        assert click(t, 50.0, 25.0) == Option.Some(want)
+        assert click(t, 95.0, 25.0).is_none()
+    }
+}
+
+test "List rows hit-test by vertical position and dispatch row actions" {
+    let items: Vec<str> = ["A", "B", "C"]
+    let actions: Vec<InputMsg> = [
+        InputMsg.Row(0),
+        InputMsg.Row(1),
+        InputMsg.Row(2),
+    ]
+    let t = list_tree(items, actions, Rect.new(0.0, 0.0, 100.0, 80.0))
+    let hit = hit_test(t, 50.0, 10.0)
+    match hit {
+        .Some(h) => assert h.row == Option.Some(0u64),
+        .None => assert false,
+    }
+    assert click(t, 50.0, 10.0) == Option.Some(InputMsg.Row(0))
+    assert click(t, 50.0, 60.0) == Option.Some(InputMsg.Row(2))
+    let low = hit_test(t, 50.0, 70.0)
+    match low {
+        .Some(h) => assert h.row == Option.Some(2u64),
+        .None => assert false,
+    }
+}
+
+test "Tree rows hit-test like list rows" {
+    let rows: Vec<TRow> = [
+        TRow { id: 1, label: "A", depth: 0, expandable: false, expanded: false },
+        TRow { id: 2, label: "B", depth: 1, expandable: false, expanded: false },
+    ]
+    let actions: Vec<InputMsg> = [InputMsg.Row(1), InputMsg.Row(2)]
+    let style = Style { pad: Insets.xy(4.0, 4.0), ..Style.default() }
+    let t: Tree<InputMsg> = Tree.new(
+        "w",
+        Kind.Tree { rows, selected: Option.None, actions },
+        style,
+    )
+    t.nodes[0].bounds = Rect.new(0.0, 0.0, 100.0, 56.0)
+    assert click(t, 50.0, 10.0) == Option.Some(InputMsg.Row(1))
+    assert click(t, 50.0, 40.0) == Option.Some(InputMsg.Row(2))
+}
+
+test "MenuBar titles hit-test by cumulative text width" {
+    let titles: Vec<str> = ["File", "Edit", "View"]
+    let actions: Vec<InputMsg> = [InputMsg.Slot(0), InputMsg.Slot(1), InputMsg.Slot(2)]
+    let style = Style { pad: Insets.xy(4.0, 4.0), font_size: 10.0, ..Style.default() }
+    let t: Tree<InputMsg> = Tree.new("w", Kind.MenuBar { titles, actions }, style)
+    t.nodes[0].bounds = Rect.new(0.0, 0.0, 200.0, 30.0)
+    // text_width at 10 px is 0.6 em per char, so each title slot is tw + 24 wide.
+    assert click(t, 10.0, 15.0) == Option.Some(InputMsg.Slot(0))
+    assert click(t, 60.0, 15.0) == Option.Some(InputMsg.Slot(1))
+    assert click(t, 120.0, 15.0) == Option.Some(InputMsg.Slot(2))
+}
+
+test "Tabs and List hit-tests do not leak rows or tabs across kinds" {
+    let t = single_widget_tree(
+        Kind.Toggle { text: "A", checked: false, action: Option.Some(InputMsg.Toggle) },
+        Rect.new(0.0, 0.0, 80.0, 20.0),
+    )
+    let hit = hit_test(t, 40.0, 10.0)
+    match hit {
+        .Some(h) => {
+            assert h.row.is_none()
+            assert h.tab.is_none()
+        },
+        .None => assert false,
+    }
 }
