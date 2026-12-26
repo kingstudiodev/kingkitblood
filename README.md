@@ -9,6 +9,9 @@ The license is MITNC-1.1. The full text is in [`LICENSE`](LICENSE).
 
 ![KingKitBlood gallery](assets/gallery.png)
 
+See the [widget catalog](https://github.com/kingstudiodev/kingkitblood/wiki/Widgets) on the wiki
+for screenshots of all 36 demo pages.
+
 ## Status and limitations
 
 Proof of concept, not production-ready. The deterministic core and native gallery path work,
