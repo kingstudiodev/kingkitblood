@@ -3,6 +3,8 @@
 KingKit's retained-mode GUI core modelled in Blood, with a gallery app rendered through the
 Blood `ui` package.
 
+![KingKitBlood gallery](assets/gallery.png)
+
 ## What is proven
 
 - **Deterministic core (`core/`, package `kingkitblood`)**, independent of `ui`:
@@ -24,9 +26,8 @@ Blood `ui` package.
   `ui.Style.hover_bg` to buttons and toggles on their painted rects and to per-slot clickable
   `Tabs` regions (gallery controls define theme-derived hover colors). `gallery/src/main.blood`
   opens a `900 x 620` window via `ui.run` (`provide { ui.WindowHost }`).
-- **Compile-level proof of the native path**: `blood check gallery/` and workspace `blood check`
-  pass; `gallery` lint is clean. Native window execution is not verified on this machine
-  (see below).
+- **Native path**: `blood check gallery/` and workspace `blood check` pass; `gallery` lint is
+  clean, and the gallery runs in a native window on this machine (see screenshot above).
 
 ## Architecture
 
@@ -95,22 +96,7 @@ Press Escape or close the window to exit the gallery.
 
 ## Environment limits
 
-- **No Clang on this machine.** One native build attempt was made:
-
-  ```text
-  $ ~/.blood/bin/blood build kingkitblood.gallery.main
-  error: native link failed for kingkitblood.gallery.main -> gallery
-  native compile: could not start clang
-  ```
-
-  No Clang or desktop development packages are installed and no packages were installed with
-  `sudo`, so the native window could not be built or run, and the `ui.Scene`/`FakeShell`
-  headless-backend test could not execute (the VM rejects it with `host effects require native
-  execution`). The `ui` backend is therefore verified by `blood check`/`lint` only; it has not
-  been visually run on this machine.
 - Text layout uses the deterministic estimated metrics in `core/layout.blood`; the native
   `ui` backend uses the host shaper's glyphs at the same point sizes.
 - Single surface, no damage tracking: every state change rebuilds layout and the display list.
-- Hover feedback is wired through `ui.Style.hover_bg` (from core `Style.hover_bg`), but could
-  not be visually verified because the native window cannot be built here. Pointer-move routing
-  back into `Runtime.pointer_move` is not wired in the native backend.
+- Pointer-move routing back into `Runtime.pointer_move` is not wired in the native backend.
