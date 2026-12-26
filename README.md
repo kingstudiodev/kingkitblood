@@ -14,28 +14,27 @@ for screenshots of all 36 demo pages.
 
 ## Retained mode
 
-KingKitBlood's core is a retained widget tree. `Tree<Msg>` is an arena: each node stores a
-caller-provided key, a `Kind`, style, `Hug` / `Fill` / `Fixed` sizing, child indices, and
-bounds. Layout writes the bounds. `display.build` walks the laid-out tree into `Rect`, `Text`,
-and `Line` ops. Hit testing walks the same tree and returns a message. The gallery rebuilds
-the tree from `State` on each message, then lays that tree out again. The arena is the model.
-`core/` stands on its own, so the tree, the layout, and the clicks run in VM tests with no window.
+An immediate-mode interface is a function of the frame. The program calls the widgets again,
+and each call lasts until that function returns.
 
-Blood `ui.kit` describes controls inside `draw`. A call such as `button` or `switch` appends
-into a `ui.View` for that frame. Menu, accordion, and toast state live in application state and
-come back on the next frame. Blood `ui` keeps a keyed scene under that API: a stable sibling key
-preserves focus, animation, and an in-progress text edit. That scene belongs to `ui`. `ui.kit`
-is the styled description of it.
+A retained-mode interface is a tree that stays. The program creates a widget, updates it, and
+removes it. Between frames the tree is still there.
 
-The retained core is why KingKitBlood is worth keeping beside `ui.kit`:
+Keeping the tree has four advantages:
 
-- The program owns the tree. A VM test builds a `Tree`, runs layout, reads the display list, and
-  dispatches a click. Those tests need no window, no Clang, and no GPU.
-- The core owns layout and hit testing. The gallery uses `ui` for the window, host glyphs, text
-  fields, and drag. The same tree runs headlessly.
-- `ui.kit` is how a Blood app uses Anomaly's controls. KingKitBlood is the proof that KingKit's
-  model — a retained tree, deterministic layout, a display list, and input dispatch — can be
-  written in Blood as data.
+- Identity lasts. Focus, selection, scroll position, and an edit in progress belong to a node.
+- Work follows the change. One dirty node can be laid out and painted again while the rest of
+  the tree sits.
+- The tree is data. Hit testing, tests, and tools walk the nodes directly.
+- Behavior lives on the widget and carries forward.
+
+KingKit is a retained-mode framework. KingKitBlood is that design in Blood: the core holds the
+widget tree, lays it out, builds a display list, and dispatches input.
+
+`ui.kit` is a draw-time control layer. The program describes the controls inside `draw`, and
+Blood `ui` keeps a keyed scene so focus and animation can continue. KingKitBlood is worth
+keeping beside it because the tree itself is the model. The core owns layout and hit testing.
+The gallery uses `ui` as the window that paints the result.
 
 ## Status and limitations
 
